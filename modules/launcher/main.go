@@ -90,13 +90,24 @@ func selectOption(commands []SubCommand, command SubCommand, executable string, 
 		if err != nil {
 			return err
 		}
-		if len(options) == 0 {
-			return fmt.Errorf("%s has no options", command.Name())
-		}
 		preview := fmt.Sprintf("%s --preview-prefix %s --preview-id {1}", shellQuote(executable), shellQuote(command.Prefix()))
-		lines, err := runFZF([]byte(optionInput(options)), "--height=80%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=2,3", "--expect=ctrl-k,ctrl-n,ctrl-s", "--preview="+preview, "--preview-window=right:60%", "--prompt="+command.Prefix()+"> ")
+		args := []string{"--height=80%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=2,3", "--expect=ctrl-k,ctrl-n,ctrl-s", "--preview="+preview, "--preview-window=right:60%", "--prompt="+command.Prefix()+"> "}
+		if command.Prefix() == "s" {
+			args = append(args, "--header=Type t for todos", "--with-shell=/bin/sh -c",
+				"--bind=change:transform:if [ {q} = t ]; then echo 'print(todo-mode)+accept-or-print-query'; fi")
+		}
+		lines, err := runFZF([]byte(optionInput(options)), args...)
 		if err != nil || len(lines) == 0 {
 			return err
+		}
+		if command.Prefix() == "s" && len(lines) >= 3 && lines[1] == "todo-mode" {
+			for _, candidate := range commands {
+				if candidate.Prefix() == "t" {
+					command = candidate
+					break
+				}
+			}
+			continue
 		}
 		key := "enter"
 		selection := lines[len(lines)-1]

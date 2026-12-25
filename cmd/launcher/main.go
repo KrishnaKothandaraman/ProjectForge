@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"projectforge/modules/launcher"
+	"projectforge/modules/launcher/plugins"
 )
 
 func main() {
@@ -14,7 +15,8 @@ func main() {
 	flag.Parse()
 
 	command := launcher.NewTmuxSwitcher()
-	commands := []launcher.SubCommand{command}
+	todo := plugins.NewTodoSwitcher("")
+	commands := []launcher.SubCommand{command, todo}
 	executable, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -23,7 +25,7 @@ func main() {
 	if *previewPrefix != "" {
 		err = launcher.Preview(commands, *previewPrefix, *previewID)
 	} else {
-		err = launcher.RunDirect(commands, command, executable, nil)
+		err = launcher.RunDirect(commands, command, executable, func() error { return launcher.CreateTodo("") })
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
