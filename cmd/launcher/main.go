@@ -12,6 +12,7 @@ import (
 func main() {
 	previewPrefix := flag.String("preview-prefix", "", "plugin prefix used by fzf preview")
 	previewID := flag.String("preview-id", "", "option ID used by fzf preview")
+	preferredPrefix := flag.String("prefix", "", "open a plugin directly instead of showing the plugin chooser")
 	flag.Parse()
 
 	commands := []launcher.SubCommand{
@@ -26,7 +27,7 @@ func main() {
 	if *previewPrefix != "" {
 		err = launcher.Preview(commands, *previewPrefix, *previewID)
 	} else {
-		err = launcher.Run(commands, executable)
+		err = launcher.Run(commands, executable, *preferredPrefix)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

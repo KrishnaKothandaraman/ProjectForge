@@ -125,13 +125,27 @@ func selectOption(commands []SubCommand, command SubCommand, executable string) 
 	}
 }
 
-func Run(commands []SubCommand, executable string) error {
+func Run(commands []SubCommand, executable, preferredPrefix string) error {
 	if len(commands) == 0 {
 		return errors.New("no launcher plugins registered")
 	}
-	command, err := choosePlugin(commands)
-	if err != nil {
-		return err
+	var command SubCommand
+	if preferredPrefix == "" {
+		var err error
+		command, err = choosePlugin(commands)
+		if err != nil {
+			return err
+		}
+	} else {
+		for _, candidate := range commands {
+			if candidate.Prefix() == preferredPrefix {
+				command = candidate
+				break
+			}
+		}
+		if command == nil {
+			return fmt.Errorf("no plugin matches prefix %q", preferredPrefix)
+		}
 	}
 	return selectOption(commands, command, executable)
 }
