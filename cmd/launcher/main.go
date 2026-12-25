@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/KrishnaKothandaraman/ProjectForge/modules/launcher"
-	"github.com/KrishnaKothandaraman/ProjectForge/modules/launcher/plugins"
+	"projectforge/modules/launcher"
+	"projectforge/modules/launcher/plugins"
 )
 
 func main() {

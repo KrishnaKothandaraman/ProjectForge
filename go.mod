@@ -1,3 +1,3 @@
-module github.com/KrishnaKothandaraman/ProjectForge
+module projectforge
 
 go 1.27

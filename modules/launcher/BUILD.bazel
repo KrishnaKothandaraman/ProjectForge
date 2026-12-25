@@ -6,6 +6,6 @@ go_library(
         "main.go",
         "todolauncher.go",
     ],
-    importpath = "github.com/KrishnaKothandaraman/ProjectForge/modules/launcher",
+    importpath = "projectforge/modules/launcher",
     visibility = ["//visibility:public"],
 )

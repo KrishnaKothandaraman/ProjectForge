@@ -7,6 +7,6 @@ go_library(
         "todoswitcher.go",
     ],
     deps = ["//modules/launcher:launcher"],
-    importpath = "github.com/KrishnaKothandaraman/ProjectForge/modules/launcher/plugins",
+    importpath = "projectforge/modules/launcher/plugins",
     visibility = ["//visibility:public"],
 )

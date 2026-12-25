@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/KrishnaKothandaraman/ProjectForge/modules/launcher"
+	"projectforge/modules/launcher"
 )
 
 type tmuxSwitcher struct{}

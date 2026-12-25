@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/KrishnaKothandaraman/ProjectForge/modules/launcher"
+	"projectforge/modules/launcher"
 )
 
 type todoSwitcher struct{}
