@@ -45,7 +45,7 @@ func choosePlugin(commands []SubCommand) (SubCommand, error) {
 	for _, command := range commands {
 		fmt.Fprintf(&input, "%s\t%s\n", command.Prefix(), command.Name())
 	}
-	lines, err := runFZF([]byte(input.String()), "--height=40%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=1,2", "--prompt=plugin> ")
+	lines, err := runFZF([]byte(input.String()), "--height=40%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=1,2", "--select-1", "--prompt=plugin> ")
 	if err != nil || len(lines) == 0 {
 		return nil, err
 	}
