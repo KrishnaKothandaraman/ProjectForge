@@ -19,9 +19,9 @@ type Option struct {
 type SubCommand interface {
 	Prefix() string
 	Name() string
-	Complete(context.Context, string) ([]Option, error)
+	Options(context.Context, string) ([]Option, error)
 	Preview(context.Context, Option) (string, error)
-	Run(context.Context, Option) error
+	Complete(context.Context, Option) error
 	Kill(context.Context, Option) error
 }
 
@@ -86,7 +86,7 @@ func Preview(commands []SubCommand, prefix, id string) error {
 
 func selectOption(commands []SubCommand, command SubCommand, executable string, newTodo func() error) error {
 	for {
-		options, err := command.Complete(context.Background(), "")
+		options, err := command.Options(context.Background(), "")
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func selectOption(commands []SubCommand, command SubCommand, executable string, 
 		if key == "ctrl-k" {
 			return command.Kill(context.Background(), option)
 		}
-		return command.Run(context.Background(), option)
+		return command.Complete(context.Background(), option)
 	}
 }
 

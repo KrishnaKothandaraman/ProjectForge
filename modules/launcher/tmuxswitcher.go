@@ -14,7 +14,7 @@ func NewTmuxSwitcher() SubCommand   { return tmuxSwitcher{} }
 func (tmuxSwitcher) Prefix() string { return "s" }
 func (tmuxSwitcher) Name() string   { return "TmuxSession" }
 
-func (tmuxSwitcher) Complete(ctx context.Context, query string) ([]Option, error) {
+func (tmuxSwitcher) Options(ctx context.Context, query string) ([]Option, error) {
 	output, err := exec.CommandContext(ctx, "tmux", "list-sessions", "-F", "#{session_name}\t#{session_windows} windows").CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(output), "no server running") {
@@ -42,7 +42,7 @@ func (tmuxSwitcher) Preview(ctx context.Context, option Option) (string, error) 
 	return string(output), nil
 }
 
-func (tmuxSwitcher) Run(ctx context.Context, option Option) error {
+func (tmuxSwitcher) Complete(ctx context.Context, option Option) error {
 	args := []string{"switch-client", "-t", option.ID}
 	if os.Getenv("TMUX") == "" {
 		args = []string{"attach-session", "-t", option.ID}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -76,7 +77,9 @@ func (command todoSwitcher) todos() ([]todo, error) {
 			value := strings.TrimSpace(parts[1])
 			switch strings.TrimSpace(parts[0]) {
 			case "id":
-				item.ID = value
+				if value != item.ID || !filepath.IsLocal(value) || filepath.Base(value) != value || value == "." {
+					return nil, fmt.Errorf("invalid todo ID in %s", path)
+				}
 			case "title":
 				item.Title = value
 			case "type":
@@ -90,7 +93,7 @@ func (command todoSwitcher) todos() ([]todo, error) {
 	return result, nil
 }
 
-func (command todoSwitcher) Complete(_ context.Context, query string) ([]launcher.Option, error) {
+func (command todoSwitcher) Options(_ context.Context, query string) ([]launcher.Option, error) {
 	items, err := command.todos()
 	if err != nil {
 		return nil, err
@@ -132,7 +135,7 @@ func (command todoSwitcher) Preview(_ context.Context, option launcher.Option) (
 	return string(data), err
 }
 
-func (command todoSwitcher) Run(_ context.Context, option launcher.Option) error {
+func (command todoSwitcher) Complete(ctx context.Context, option launcher.Option) error {
 	item, err := command.findTodo(option.ID)
 	if err != nil {
 		return err
@@ -142,7 +145,10 @@ func (command todoSwitcher) Run(_ context.Context, option launcher.Option) error
 		return err
 	}
 	link := filepath.Join(workspace, "IMPLEMENTATION.md")
-	target := filepath.Join("..", "..", "todos", filepath.Base(item.Path))
+	target, err := filepath.Rel(workspace, item.Path)
+	if err != nil {
+		return err
+	}
 	if existing, err := os.Lstat(link); err == nil {
 		if existing.Mode()&os.ModeSymlink == 0 {
 			return fmt.Errorf("workspace already contains %s", link)
@@ -156,7 +162,14 @@ func (command todoSwitcher) Run(_ context.Context, option launcher.Option) error
 	} else if err := os.Symlink(target, link); err != nil {
 		return err
 	}
-	return nil
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	session := exec.CommandContext(ctx, shell, "-i")
+	session.Dir = workspace
+	session.Stdin, session.Stdout, session.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return session.Run()
 }
 
 func (command todoSwitcher) Kill(_ context.Context, option launcher.Option) error {
