@@ -1,4 +1,4 @@
-package main
+package plugins
 
 import (
 	"context"
@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/KrishnaKothandaraman/ProjectForge/internal/subcommand"
+	"github.com/KrishnaKothandaraman/ProjectForge/modules/launcher"
 )
 
-type command struct{}
+type todoSwitcher struct{}
 
 type todo struct {
 	ID     string
@@ -20,11 +20,11 @@ type todo struct {
 	Status string
 }
 
-func New() subcommand.SubCommand { return command{} }
-func (command) Prefix() string   { return "t" }
-func (command) Name() string     { return "TodoLauncher" }
+func NewTodoSwitcher() launcher.SubCommand { return todoSwitcher{} }
+func (todoSwitcher) Prefix() string        { return "t" }
+func (todoSwitcher) Name() string          { return "TodoLauncher" }
 
-func root() string {
+func agentsHome() string {
 	if value := os.Getenv("AGENTS_HOME"); value != "" {
 		return value
 	}
@@ -33,7 +33,7 @@ func root() string {
 }
 
 func todos() ([]todo, error) {
-	entries, err := os.ReadDir(filepath.Join(root(), "todos"))
+	entries, err := os.ReadDir(filepath.Join(agentsHome(), "todos"))
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func todos() ([]todo, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
 			continue
 		}
-		path := filepath.Join(root(), "todos", entry.Name())
+		path := filepath.Join(agentsHome(), "todos", entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -81,13 +81,13 @@ func todos() ([]todo, error) {
 	return result, nil
 }
 
-func (command) Complete(_ context.Context, query string) ([]subcommand.Option, error) {
+func (todoSwitcher) Complete(_ context.Context, query string) ([]launcher.Option, error) {
 	items, err := todos()
 	if err != nil {
 		return nil, err
 	}
 	query = strings.ToLower(query)
-	var result []subcommand.Option
+	var result []launcher.Option
 	for _, item := range items {
 		label := item.Title
 		if label == "" {
@@ -95,7 +95,7 @@ func (command) Complete(_ context.Context, query string) ([]subcommand.Option, e
 		}
 		search := strings.ToLower(strings.Join([]string{item.ID, item.Title, item.Type, item.Status}, " "))
 		if strings.Contains(search, query) {
-			result = append(result, subcommand.Option{ID: item.ID, Label: label, Description: item.Type + " · " + item.Status})
+			result = append(result, launcher.Option{ID: item.ID, Label: label, Description: item.Type + " · " + item.Status})
 		}
 	}
 	return result, nil
@@ -114,7 +114,7 @@ func findTodo(id string) (todo, error) {
 	return todo{}, fmt.Errorf("todo not found: %s", id)
 }
 
-func (command) Preview(_ context.Context, option subcommand.Option) (string, error) {
+func (todoSwitcher) Preview(_ context.Context, option launcher.Option) (string, error) {
 	item, err := findTodo(option.ID)
 	if err != nil {
 		return "", err
@@ -123,12 +123,12 @@ func (command) Preview(_ context.Context, option subcommand.Option) (string, err
 	return string(data), err
 }
 
-func (command) Run(_ context.Context, option subcommand.Option) error {
+func (todoSwitcher) Run(_ context.Context, option launcher.Option) error {
 	item, err := findTodo(option.ID)
 	if err != nil {
 		return err
 	}
-	workspace := filepath.Join(root(), "workspaces", item.ID)
+	workspace := filepath.Join(agentsHome(), "workspaces", item.ID)
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (command) Run(_ context.Context, option subcommand.Option) error {
 	return nil
 }
 
-func (command) Kill(_ context.Context, option subcommand.Option) error {
+func (todoSwitcher) Kill(_ context.Context, option launcher.Option) error {
 	item, err := findTodo(option.ID)
 	if err != nil {
 		return err
@@ -169,5 +169,5 @@ func (command) Kill(_ context.Context, option subcommand.Option) error {
 	if err := os.WriteFile(item.Path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(root(), "workspaces", item.ID))
+	return os.RemoveAll(filepath.Join(agentsHome(), "workspaces", item.ID))
 }

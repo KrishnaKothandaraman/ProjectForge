@@ -1,0 +1,137 @@
+package launcher
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+type Option struct {
+	ID          string
+	Label       string
+	Description string
+}
+
+type SubCommand interface {
+	Prefix() string
+	Name() string
+	Complete(context.Context, string) ([]Option, error)
+	Preview(context.Context, Option) (string, error)
+	Run(context.Context, Option) error
+	Kill(context.Context, Option) error
+}
+
+func runFZF(input []byte, args ...string) ([]string, error) {
+	command := exec.Command("fzf", args...)
+	command.Stdin = bytes.NewReader(input)
+	command.Stderr = os.Stderr
+	output, err := command.Output()
+	if err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(output), "\n"), "\n"), nil
+}
+
+func choosePlugin(commands []SubCommand) (SubCommand, error) {
+	var input strings.Builder
+	for _, command := range commands {
+		fmt.Fprintf(&input, "%s\t%s\n", command.Prefix(), command.Name())
+	}
+	lines, err := runFZF([]byte(input.String()), "--height=40%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=1,2", "--prompt=plugin> ")
+	if err != nil || len(lines) == 0 {
+		return nil, err
+	}
+	prefix := strings.SplitN(lines[len(lines)-1], "\t", 2)[0]
+	for _, command := range commands {
+		if command.Prefix() == prefix {
+			return command, nil
+		}
+	}
+	return nil, fmt.Errorf("no plugin matches prefix %q", prefix)
+}
+
+func optionInput(options []Option) string {
+	var input strings.Builder
+	for _, option := range options {
+		fmt.Fprintf(&input, "%s\t%s\t%s\n", option.ID, option.Label, option.Description)
+	}
+	return input.String()
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func Preview(commands []SubCommand, prefix, id string) error {
+	for _, command := range commands {
+		if command.Prefix() == prefix {
+			text, err := command.Preview(context.Background(), Option{ID: id})
+			if err != nil {
+				return err
+			}
+			fmt.Print(text)
+			return nil
+		}
+	}
+	return fmt.Errorf("no plugin matches prefix %q", prefix)
+}
+
+func selectOption(commands []SubCommand, command SubCommand, executable string) error {
+	for {
+		options, err := command.Complete(context.Background(), "")
+		if err != nil {
+			return err
+		}
+		if len(options) == 0 {
+			return fmt.Errorf("%s has no options", command.Name())
+		}
+		preview := fmt.Sprintf("%s --preview-prefix %s --preview-id {1}", shellQuote(executable), shellQuote(command.Prefix()))
+		lines, err := runFZF([]byte(optionInput(options)), "--height=80%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=2,3", "--expect=ctrl-k,alt-n,alt-s", "--preview="+preview, "--preview-window=right:60%", "--prompt="+command.Prefix()+"> ")
+		if err != nil || len(lines) == 0 {
+			return err
+		}
+		key := "enter"
+		selection := lines[len(lines)-1]
+		if len(lines) > 1 {
+			key = lines[0]
+		}
+		if key == "alt-n" && command.Prefix() == "t" {
+			if err := createTodo(); err != nil {
+				return err
+			}
+			continue
+		}
+		if key == "alt-s" {
+			for _, candidate := range commands {
+				if candidate.Prefix() == "s" {
+					return selectOption(commands, candidate, executable)
+				}
+			}
+			return fmt.Errorf("tmux session plugin is not loaded")
+		}
+		option := Option{ID: strings.SplitN(selection, "\t", 2)[0]}
+		if key == "ctrl-k" {
+			return command.Kill(context.Background(), option)
+		}
+		return command.Run(context.Background(), option)
+	}
+}
+
+func Run(commands []SubCommand, executable string) error {
+	if len(commands) == 0 {
+		return errors.New("no launcher plugins registered")
+	}
+	command, err := choosePlugin(commands)
+	if err != nil {
+		return err
+	}
+	return selectOption(commands, command, executable)
+}

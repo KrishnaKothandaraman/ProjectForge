@@ -1,0 +1,11 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "launcher",
+    srcs = [
+        "main.go",
+        "todolauncher.go",
+    ],
+    importpath = "github.com/KrishnaKothandaraman/ProjectForge/modules/launcher",
+    visibility = ["//visibility:public"],
+)
