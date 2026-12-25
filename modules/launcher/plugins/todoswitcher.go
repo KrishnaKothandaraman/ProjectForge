@@ -10,7 +10,10 @@ import (
 	"projectforge/modules/launcher"
 )
 
-type todoSwitcher struct{}
+type todoSwitcher struct {
+	todoDir       string
+	workspacesDir string
+}
 
 type todo struct {
 	ID     string
@@ -20,9 +23,17 @@ type todo struct {
 	Status string
 }
 
-func NewTodoSwitcher() launcher.SubCommand { return todoSwitcher{} }
-func (todoSwitcher) Prefix() string        { return "t" }
-func (todoSwitcher) Name() string          { return "TodoLauncher" }
+func NewTodoSwitcher(todoDir string) launcher.SubCommand {
+	if todoDir == "" {
+		todoDir = filepath.Join(agentsHome(), "todos")
+	}
+	return todoSwitcher{
+		todoDir:       todoDir,
+		workspacesDir: filepath.Join(filepath.Dir(todoDir), "workspaces"),
+	}
+}
+func (todoSwitcher) Prefix() string { return "t" }
+func (todoSwitcher) Name() string   { return "TodoLauncher" }
 
 func agentsHome() string {
 	if value := os.Getenv("AGENTS_HOME"); value != "" {
@@ -32,8 +43,8 @@ func agentsHome() string {
 	return filepath.Join(home, ".agents")
 }
 
-func todos() ([]todo, error) {
-	entries, err := os.ReadDir(filepath.Join(agentsHome(), "todos"))
+func (command todoSwitcher) todos() ([]todo, error) {
+	entries, err := os.ReadDir(command.todoDir)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +53,7 @@ func todos() ([]todo, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
 			continue
 		}
-		path := filepath.Join(agentsHome(), "todos", entry.Name())
+		path := filepath.Join(command.todoDir, entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -74,15 +85,13 @@ func todos() ([]todo, error) {
 				item.Status = value
 			}
 		}
-		if item.Status != "done" {
-			result = append(result, item)
-		}
+		result = append(result, item)
 	}
 	return result, nil
 }
 
-func (todoSwitcher) Complete(_ context.Context, query string) ([]launcher.Option, error) {
-	items, err := todos()
+func (command todoSwitcher) Complete(_ context.Context, query string) ([]launcher.Option, error) {
+	items, err := command.todos()
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +110,8 @@ func (todoSwitcher) Complete(_ context.Context, query string) ([]launcher.Option
 	return result, nil
 }
 
-func findTodo(id string) (todo, error) {
-	items, err := todos()
+func (command todoSwitcher) findTodo(id string) (todo, error) {
+	items, err := command.todos()
 	if err != nil {
 		return todo{}, err
 	}
@@ -114,8 +123,8 @@ func findTodo(id string) (todo, error) {
 	return todo{}, fmt.Errorf("todo not found: %s", id)
 }
 
-func (todoSwitcher) Preview(_ context.Context, option launcher.Option) (string, error) {
-	item, err := findTodo(option.ID)
+func (command todoSwitcher) Preview(_ context.Context, option launcher.Option) (string, error) {
+	item, err := command.findTodo(option.ID)
 	if err != nil {
 		return "", err
 	}
@@ -123,12 +132,12 @@ func (todoSwitcher) Preview(_ context.Context, option launcher.Option) (string, 
 	return string(data), err
 }
 
-func (todoSwitcher) Run(_ context.Context, option launcher.Option) error {
-	item, err := findTodo(option.ID)
+func (command todoSwitcher) Run(_ context.Context, option launcher.Option) error {
+	item, err := command.findTodo(option.ID)
 	if err != nil {
 		return err
 	}
-	workspace := filepath.Join(agentsHome(), "workspaces", item.ID)
+	workspace := filepath.Join(command.workspacesDir, item.ID)
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		return err
 	}
@@ -150,8 +159,8 @@ func (todoSwitcher) Run(_ context.Context, option launcher.Option) error {
 	return nil
 }
 
-func (todoSwitcher) Kill(_ context.Context, option launcher.Option) error {
-	item, err := findTodo(option.ID)
+func (command todoSwitcher) Kill(_ context.Context, option launcher.Option) error {
+	item, err := command.findTodo(option.ID)
 	if err != nil {
 		return err
 	}
@@ -169,5 +178,5 @@ func (todoSwitcher) Kill(_ context.Context, option launcher.Option) error {
 	if err := os.WriteFile(item.Path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(agentsHome(), "workspaces", item.ID))
+	return os.RemoveAll(filepath.Join(command.workspacesDir, item.ID))
 }

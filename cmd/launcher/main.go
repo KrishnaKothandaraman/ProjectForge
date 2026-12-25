@@ -16,7 +16,7 @@ func main() {
 	flag.Parse()
 
 	commands := []launcher.SubCommand{
-		plugins.NewTodoSwitcher(),
+		plugins.NewTodoSwitcher(""),
 		plugins.NewTmuxSwitcher(),
 	}
 	executable, err := os.Executable()

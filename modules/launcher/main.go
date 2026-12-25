@@ -84,7 +84,7 @@ func Preview(commands []SubCommand, prefix, id string) error {
 	return fmt.Errorf("no plugin matches prefix %q", prefix)
 }
 
-func selectOption(commands []SubCommand, command SubCommand, executable string) error {
+func selectOption(commands []SubCommand, command SubCommand, executable string, newTodo func() error) error {
 	for {
 		options, err := command.Complete(context.Background(), "")
 		if err != nil {
@@ -103,8 +103,8 @@ func selectOption(commands []SubCommand, command SubCommand, executable string) 
 		if len(lines) > 1 {
 			key = lines[0]
 		}
-		if key == "alt-n" && command.Prefix() == "t" {
-			if err := createTodo(); err != nil {
+		if key == "alt-n" && command.Prefix() == "t" && newTodo != nil {
+			if err := newTodo(); err != nil {
 				return err
 			}
 			continue
@@ -112,7 +112,7 @@ func selectOption(commands []SubCommand, command SubCommand, executable string) 
 		if key == "alt-s" {
 			for _, candidate := range commands {
 				if candidate.Prefix() == "s" {
-					return selectOption(commands, candidate, executable)
+					return selectOption(commands, candidate, executable, newTodo)
 				}
 			}
 			return fmt.Errorf("tmux session plugin is not loaded")
@@ -147,5 +147,12 @@ func Run(commands []SubCommand, executable, preferredPrefix string) error {
 			return fmt.Errorf("no plugin matches prefix %q", preferredPrefix)
 		}
 	}
-	return selectOption(commands, command, executable)
+	return selectOption(commands, command, executable, func() error { return CreateTodo("") })
+}
+
+func RunDirect(commands []SubCommand, command SubCommand, executable string, newTodo func() error) error {
+	if len(commands) == 0 {
+		return errors.New("no launcher plugins registered")
+	}
+	return selectOption(commands, command, executable, newTodo)
 }

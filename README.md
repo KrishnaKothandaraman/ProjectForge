@@ -17,6 +17,8 @@ modules/launcher/
     todoswitcher.go
 cmd/launcher/
   main.go
+cmd/todolauncher/
+  main.go
 ```
 
 The `SubCommand` interface lives in `modules/launcher`. The executable in
@@ -36,6 +38,7 @@ graph and executable targets.
 ```bash
 go build -o ~/.agents/tools/forge-launcher ./cmd/launcher
 bazel build //cmd/launcher:launcher
+bazel build //cmd/todolauncher:todolauncher
 ```
 
 `bazel build //cmd/launcher:launcher` builds the launcher and its transitive

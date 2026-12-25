@@ -28,13 +28,19 @@ func randomID() (string, error) {
 	return string(values), nil
 }
 
-func createTodo() error {
+func CreateTodo(todoDir string) error {
+	if todoDir == "" {
+		todoDir = filepath.Join(agentsHome(), "todos")
+	}
+	if err := os.MkdirAll(todoDir, 0o755); err != nil {
+		return err
+	}
 	for attempt := 0; attempt < 20; attempt++ {
 		id, err := randomID()
 		if err != nil {
 			return err
 		}
-		path := filepath.Join(agentsHome(), "todos", id+".md")
+		path := filepath.Join(todoDir, id+".md")
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, os.ErrExist) {
 			continue
