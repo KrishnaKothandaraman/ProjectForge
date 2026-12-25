@@ -4,6 +4,7 @@ go_library(
     name = "launcher",
     srcs = [
         "main.go",
+		"tmuxswitcher.go",
         "todolauncher.go",
     ],
     importpath = "projectforge/modules/launcher",

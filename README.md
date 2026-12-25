@@ -22,13 +22,13 @@ cmd/todolauncher/
 ```
 
 The `SubCommand` interface lives in `modules/launcher`. The executable in
-`cmd/launcher` registers `TodoLauncher` with prefix `t` and `TmuxSession` with
-prefix `s`, then starts the fzf command palette.
+`cmd/launcher` is the tmux session browser and starts the fzf command palette.
+The only launcher plugin is `TodoSwitcher`, used by `cmd/todolauncher`.
 
 Each plugin implements `Complete`, `Preview`, `Run`, and `Kill`. Todo selection
 creates the corresponding workspace and its `IMPLEMENTATION.md` symlink.
-Killing a todo marks it done and removes its workspace. The tmux plugin
-switches to a selected session and kills it through the same lifecycle.
+Killing a todo marks it done and removes its workspace. The launcher core
+switches to a selected tmux session and kills it directly.
 
 ## Building
 

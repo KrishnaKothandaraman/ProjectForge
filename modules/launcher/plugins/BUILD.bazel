@@ -2,10 +2,7 @@ load("@rules_go//go:def.bzl", "go_library")
 
 go_library(
     name = "plugins",
-    srcs = [
-        "tmuxswitcher.go",
-        "todoswitcher.go",
-    ],
+    srcs = ["todoswitcher.go"],
     deps = ["//modules/launcher:launcher"],
     importpath = "projectforge/modules/launcher/plugins",
     visibility = ["//visibility:public"],
