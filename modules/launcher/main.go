@@ -94,7 +94,7 @@ func selectOption(commands []SubCommand, command SubCommand, executable string, 
 			return fmt.Errorf("%s has no options", command.Name())
 		}
 		preview := fmt.Sprintf("%s --preview-prefix %s --preview-id {1}", shellQuote(executable), shellQuote(command.Prefix()))
-		lines, err := runFZF([]byte(optionInput(options)), "--height=80%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=2,3", "--expect=ctrl-k,alt-n,alt-s", "--preview="+preview, "--preview-window=right:60%", "--prompt="+command.Prefix()+"> ")
+		lines, err := runFZF([]byte(optionInput(options)), "--height=80%", "--layout=reverse", "--border", "--delimiter=\t", "--with-nth=2,3", "--expect=ctrl-k,ctrl-n,ctrl-s", "--preview="+preview, "--preview-window=right:60%", "--prompt="+command.Prefix()+"> ")
 		if err != nil || len(lines) == 0 {
 			return err
 		}
@@ -103,13 +103,13 @@ func selectOption(commands []SubCommand, command SubCommand, executable string, 
 		if len(lines) > 1 {
 			key = lines[0]
 		}
-		if key == "alt-n" && command.Prefix() == "t" && newTodo != nil {
+		if key == "ctrl-n" && command.Prefix() == "t" && newTodo != nil {
 			if err := newTodo(); err != nil {
 				return err
 			}
 			continue
 		}
-		if key == "alt-s" {
+		if key == "ctrl-s" {
 			for _, candidate := range commands {
 				if candidate.Prefix() == "s" {
 					return selectOption(commands, candidate, executable, newTodo)
