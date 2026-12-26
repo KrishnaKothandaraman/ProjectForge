@@ -1,0 +1,12 @@
+[Unit]
+Description=AgentLens web app
+# It reconnects by itself, so it does not need agentd to be up first.
+After=agentd.service
+
+[Service]
+ExecStart=%h/.agents/tools/agentlens
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -65,3 +65,33 @@ in `modules/agentboard/agentd/config.go`. After changing the `.proto` file, run
 `go generate ./modules/agentboard`.
 
 Run the tests with `modules/agentboard/cover.sh`.
+
+## AgentLens
+
+AgentLens is a Slack-like web app for talking to agents. Its backend lives here;
+the web app is in
+[ProjectForce-UI-Monorepo](https://github.com/KrishnaKothandaraman/ProjectForce-UI-Monorepo).
+
+```text
+browser --HTTP, server-sent events--> agentlens --gRPC, unix socket--> agentd
+                                       (own SQLite)
+```
+
+agentd knows nothing about conversations. AgentLens puts its IDs in message
+metadata, which agentd copies onto replies. Messages survive restarts of either
+side: AgentLens keeps its place in agentd's event log, and sends each message with
+an ID that agentd accepts only once.
+
+It listens on 127.0.0.1 only and refuses requests from other websites, because
+agents can run commands on this machine.
+
+Install agentd and the web app first, then:
+
+```bash
+go build -o ~/.agents/tools/ ./cmd/agentlens
+cp modules/agentlens/deploy/agentlens.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now agentlens
+```
+
+Then open http://localhost:7717. Run the tests with `modules/agentlens/cover.sh`.
