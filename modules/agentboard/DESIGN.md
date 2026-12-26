@@ -232,6 +232,8 @@ until they reset. Those are therefore only as fresh as the latest process start.
   long as the messages, which are never deleted.
 - Agents' pictures: `~/.agents/agentboard/pictures`. A new agent gets the built-in
   one that the fewest others have. A picture of its own is deleted once replaced.
+  The built-in ones are faces named EYES-MOUTH, and `chief` for the Fleet Chief.
+  On start, an agent whose built-in picture no longer exists gets a new one.
 - Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`
 - Every change is written with its event in one transaction, so a client that
   reconnects with its last `sequence` misses nothing.

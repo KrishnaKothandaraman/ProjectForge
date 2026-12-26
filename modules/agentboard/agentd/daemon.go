@@ -115,7 +115,8 @@ func (d *Daemon) recover(ctx context.Context) error {
 			return err
 		}
 		for _, agent := range agents {
-			if agent.Picture == nil { // From before there were pictures.
+			// From before there were pictures, or a built-in one that is gone.
+			if p := agent.Picture; p == nil || p.Name != "" && d.builtIn[p.Name] == nil {
 				if err := d.assignPicture(tx, agent); err != nil {
 					return err
 				}

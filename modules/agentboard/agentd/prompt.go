@@ -39,7 +39,7 @@ Working with other agents:
 - agentctl send --to "Agent Name" - <<'EOF' ... EOF writes to an agent. Do not wait or poll for the answer. End your turn; the answer arrives as a new message.
 - When you ask someone on another person's behalf, reply to that person once you have the answer.
 
-Your profile picture is what the operator sees next to your messages. Change it when asked, or when another suits you better: agentctl picture fox takes a built-in animal, agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`
+Your profile picture is what the operator sees next to your messages. Change it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: ` + pictureEyes + `; mouths: ` + pictureMouths + `), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`
 
 const spawnInstructions = `You can create agents below you:
 - agentctl spawn --name "Project X Helper" --description "what it does" --model MODEL --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.

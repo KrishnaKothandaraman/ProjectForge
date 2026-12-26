@@ -1597,7 +1597,7 @@ type isSetPictureRequest_Picture interface {
 }
 
 type SetPictureRequest_Name struct {
-	// A built-in picture, such as "fox".
+	// A built-in picture, such as "shades-grin".
 	Name string `protobuf:"bytes,2,opt,name=name,proto3,oneof"`
 }
 

@@ -52,8 +52,8 @@ hard tasks. fable needs the human operator's explicit request or approval.
 AGENT is a name or an ID. A TEXT of "-" is read from standard input.
 --file attaches a copy of a file; repeat it for more. A message can have 10 files
 of up to 25 MB each.
-A picture is a built-in animal, such as fox, or a PNG, JPEG, GIF or WebP file of
-up to 2 MB.
+A picture is a built-in face, such as shades-grin or wink-tongue, or a PNG, JPEG,
+GIF or WebP file of up to 2 MB.
 The socket is $AGENTD_SOCKET, or the default one for this user.
 `
 

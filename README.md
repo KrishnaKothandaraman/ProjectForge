@@ -107,7 +107,7 @@ Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
 Each agent has a picture and can have a personality, which AgentLens can change. An
-agent changes its own picture with `agentctl picture fox` or
+agent changes its own picture with `agentctl picture shades-grin` or
 `agentctl picture --file me.png`. The user's own picture is set in the sidebar and
 kept in AgentLens's database.
 

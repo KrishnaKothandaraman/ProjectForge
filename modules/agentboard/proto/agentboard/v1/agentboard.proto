@@ -251,7 +251,7 @@ message UpdateAgentResponse {
 message SetPictureRequest {
   string agent_id = 1;
   oneof picture {
-    // A built-in picture, such as "fox".
+    // A built-in picture, such as "shades-grin".
     string name = 2;
     // A PNG, JPEG, GIF or WebP file of up to 2 MB.
     bytes data = 3;

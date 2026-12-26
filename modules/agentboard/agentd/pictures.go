@@ -24,7 +24,11 @@ import (
 const (
 	maxPictureSize = 2 << 20
 	maxPersonality = 10_000 // characters
-	chiefPicture   = "commander-eagle"
+	chiefPicture   = "chief"
+
+	// The built-in pictures are faces named EYES-MOUTH, in every combination.
+	pictureEyes   = "dots, happy, wink, big, stars, sleepy, side, glasses, shades"
+	pictureMouths = "smile, grin, smirk, tongue, oh, teeth, flat"
 )
 
 //go:embed pictures/*.png
@@ -107,8 +111,8 @@ func (d *Daemon) newPicture(req *pb.SetPictureRequest) (*pb.Picture, error) {
 	if req.GetData() == nil {
 		p := d.builtIn[strings.ToLower(strings.TrimSpace(req.GetName()))]
 		if p == nil {
-			return nil, status.Errorf(codes.InvalidArgument, "no picture named %q; choose one of %s, or send an image file",
-				req.GetName(), strings.Join(d.pictureNames(), ", "))
+			return nil, status.Errorf(codes.InvalidArgument, "no picture named %q; choose EYES-MOUTH, such as shades-grin, or send an image file. Eyes: %s. Mouths: %s",
+				req.GetName(), pictureEyes, pictureMouths)
 		}
 		return p, nil
 	}
