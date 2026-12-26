@@ -129,6 +129,10 @@ var upgrades = []string{
 	UPDATE profiles SET (picture_id, picture_type, picture) = (SELECT id, type, data FROM my_picture) WHERE EXISTS (SELECT 1 FROM my_picture);
 	DROP TABLE my_picture;`,
 	`ALTER TABLE profiles ADD COLUMN birth_date TEXT NOT NULL DEFAULT '';`,
+	// To-dos of each conversation. Not the agendas of channels, which are files.
+	`CREATE TABLE checklist_items (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL, title TEXT NOT NULL,
+		added_by TEXT NOT NULL, added_at INTEGER NOT NULL, done_by TEXT, done_at INTEGER);
+	CREATE INDEX checklist_items_conversation ON checklist_items (conversation);`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

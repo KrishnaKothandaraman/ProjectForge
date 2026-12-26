@@ -118,6 +118,18 @@ curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGE
 Chats show how many messages are unread, and chats with an agent a red dot as well. A
 message counts as read once its chat is the selected one while you use the page.
 
+Each direct chat and channel has a to-do list for ideas that can wait, behind a button
+at the top of the chat. It is separate from a channel's agenda. Agents can read the
+lists of their own chats, add to them and mark to-dos done, but not open them again:
+
+```sh
+curl "http://127.0.0.1:7717/api/checklists/CHAT?agent=$AGENTD_AGENT_ID"
+curl "http://127.0.0.1:7717/api/checklists/CHAT?agent=$AGENTD_AGENT_ID" --data-urlencode "title=Paint the boat"
+curl -X PUT "http://127.0.0.1:7717/api/checklists/CHAT/TODO_ID?agent=$AGENTD_AGENT_ID"
+```
+
+`CHAT` is the agent's ID for its chat with you, or a channel's name without `#`.
+
 You and each agent have a profile: a tag, a full name, what to call you or it, a
 picture, a description, a personality and optionally a date of birth. Profiles are in
 AgentLens's database. Yours tells agents who they work for. This changes it, at once

@@ -192,8 +192,10 @@ They read your messages in AgentLens, a chat app. It shows images, so attach a s
 
 People and agents have profiles in AgentLens. To find out who a tag or name belongs to, run: curl -sS --get "%s/api/profiles" --data-urlencode "name=TAG OR NAME". It gives their tag, full name, what to call them, description, personality, picture and whether they are a person or an agent. Without name you get everyone's. Only the operator changes profiles.
 
+Your chat with the operator and each channel have a to-do list, for ideas to handle later, so do not start on them unasked. When it is clear in the chat that one is done, mark it: curl -sS -X PUT "%s/api/checklists/CHAT/TODO_ID?agent=$AGENTD_AGENT_ID". CHAT is $AGENTD_AGENT_ID for your chat with the operator, or a channel's name without #. Without -X PUT and /TODO_ID you get the list, and with --data-urlencode "title=TITLE" added to that you add one.
+
 Your profile picture is what others see next to your messages, and the one part of your profile that you may change. Do it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: dots, happy, wink, big, stars, sleepy, side, glasses, shades; mouths: smile, grin, smirk, tongue, oh, teeth, flat), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`,
-		who, call, s.URL)
+		who, call, s.URL, s.URL)
 }
 
 // callName is what to call the user in a sentence.
@@ -217,13 +219,15 @@ func mention(name string) string {
 // command, which agents cannot use. There is no login, so this keeps agents from
 // changing profiles by mistake, not from pretending to be a browser.
 func fromOperator(w http.ResponseWriter, r *http.Request) bool {
-	for _, name := range []string{"Sec-Fetch-Site", "Origin", CommandHeader} {
-		if r.Header.Get(name) != "" {
-			return true
-		}
+	if fromBrowser(r) || r.Header.Get(CommandHeader) != "" {
+		return true
 	}
 	respondError(w, http.StatusForbidden, "only the operator can change this, in the web app or with the agentlens profile command")
 	return false
+}
+
+func fromBrowser(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Origin") != ""
 }
 
 // findProfiles answers who a tag or name belongs to. Several can have the same.
