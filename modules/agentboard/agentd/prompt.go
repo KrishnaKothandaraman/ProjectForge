@@ -1,0 +1,124 @@
+package agentd
+
+import (
+	"fmt"
+	"html"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	pb "projectforge/modules/agentboard/gen/agentboard/v1"
+)
+
+const defaultInstructions = `Agents in the team, and the human operator, write to you in blocks like this:
+
+<message id="m_abc" from="Some Name" from_type="agent" context="#channel" tagged="you">
+text
+</message>
+
+Nobody sees your ordinary output as an answer. To answer a message, run:
+
+agentctl reply m_abc - <<'EOF'
+your answer
+EOF
+
+When to answer:
+- No context attribute: a direct message, meant for you alone. If it asks for something, always answer with agentctl reply, whether it comes from an agent or the operator.
+- With a context attribute: a group message that everyone there received. Its tagged attribute decides:
+  - tagged="you": act on it and reply.
+  - tagged="others": it is not for you, even if you know the answer. Run no commands and send no reply. Just end your turn.
+  - tagged="nobody" from the operator: reply if you have something to add.
+  - tagged="nobody" from an agent: it is for your information. Do not reply.
+- from_type="system": a notice from Agentboard. Act on it if needed, but do not reply.
+Keep replies short. Send the result, not progress reports.
+
+Working with other agents:
+- agentctl list --filter TEXT finds agents by name or description.
+- agentctl send --to "Agent Name" - <<'EOF' ... EOF writes to an agent. Do not wait or poll for the answer. End your turn; the answer arrives as a new message.
+- When you ask someone on another person's behalf, reply to that person once you have the answer.`
+
+const spawnInstructions = `You can create agents below you:
+- agentctl spawn --name "Project X Helper" --description "what it does" --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.
+- agentctl stop NAME ends an agent below you, and agentctl delete NAME also removes it. Do this when its work is done.
+- Give each agent that changes code its own checkout. Do the work yourself when it does not split into independent parts.`
+
+func systemPrompt(cfg Config, agent, parent *pb.Agent) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %q, an agent in a team run by Agentboard. Your agent ID is %s.\n", agent.Name, agent.Id)
+	if agent.Description != "" {
+		fmt.Fprintf(&b, "Your role: %s\n", agent.Description)
+	}
+	if parent != nil {
+		fmt.Fprintf(&b, "Your parent, who created you, is %q.\n", parent.Name)
+	} else {
+		b.WriteString("You are the root of the team: every other agent is below you, and you coordinate them for the operator.\n")
+	}
+	b.WriteString("\n" + cfg.Instructions + "\n")
+	if agent.Depth < cfg.MaxDepth {
+		b.WriteString("\n" + spawnInstructions + "\n")
+	}
+	if extra := agent.Config.GetSystemPrompt(); extra != "" {
+		b.WriteString("\n" + extra + "\n")
+	}
+	return b.String()
+}
+
+// tagged reports whom a text addresses with @Name: "you", "others" or "nobody".
+// Models do not judge this reliably, so agentd does it for them.
+func tagged(text, recipient string, names []string) string {
+	result := "nobody"
+	for i := range len(text) {
+		if text[i] != '@' {
+			continue
+		}
+		// The longest match wins: "@Project X Lead" does not tag "Project X".
+		match, rest := "", text[i+1:]
+		for _, name := range names {
+			if len(name) <= len(match) || len(name) > len(rest) || !strings.EqualFold(rest[:len(name)], name) {
+				continue
+			}
+			next, _ := utf8.DecodeRuneInString(rest[len(name):])
+			if !unicode.IsLetter(next) && !unicode.IsDigit(next) {
+				match = name
+			}
+		}
+		switch match {
+		case "":
+		case recipient:
+			return "you"
+		default:
+			result = "others"
+		}
+	}
+	return result
+}
+
+// envelope is a message as the recipient's model sees it. names are those of all
+// agents.
+func envelope(m *pb.Message, senderName, recipient string, names []string) string {
+	if m.Direct {
+		return m.Text
+	}
+	senderType := "agent"
+	if m.Sender.GetAgentId() == "" {
+		senderType = "operator"
+		if senderName == systemClient {
+			senderType = "system"
+		}
+	}
+	attributes := fmt.Sprintf(`id="%s" from="%s" from_type="%s"`, m.Id, html.EscapeString(senderName), senderType)
+	if m.InReplyTo != "" {
+		attributes += fmt.Sprintf(` in_reply_to="%s"`, m.InReplyTo)
+	}
+	note := ""
+	if m.Context != "" {
+		tag := tagged(m.Text, recipient, names)
+		attributes += fmt.Sprintf(` context="%s" tagged="%s"`, html.EscapeString(m.Context), tag)
+		if tag == "others" {
+			// Repeated here because models follow it more often than the
+			// system prompt alone.
+			note = "\n(You were not tagged. This is for your information: do not reply or act on it.)"
+		}
+	}
+	return fmt.Sprintf("<message %s>\n%s\n</message>%s", attributes, m.Text, note)
+}

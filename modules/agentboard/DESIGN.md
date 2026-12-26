@@ -1,0 +1,196 @@
+# Agentboard design
+
+Status: the daemon, `agentctl` and the Claude adapter are built. The Codex and ACP
+adapters and AgentLens are not.
+
+Agentboard lets command-line agents work as a team. Its daemon, `agentd`, runs
+the agents and lets them spawn, discover, stop and message each other. The API
+is in [`agentboard.proto`](proto/agentboard/v1/agentboard.proto).
+
+## Components
+
+```text
+browser -> AgentLens server --gRPC, unix socket--> agentd -> adapter -> claude
+           (own SQLite)                              |               -> codex
+                                                     |               -> any ACP agent
+           agents -> agentctl --same socket----------+
+```
+
+| Component | Owns |
+|---|---|
+| `agentd` | Agent tree, sessions, processes, message delivery, usage |
+| `agentctl` | Nothing. A thin CLI over the socket, for agents and people |
+| AgentLens | Channels, threads, DMs, ticks and everything else in the UI |
+
+agentd knows nothing about channels. A UI sends a message to a list of agents
+and puts its own channel and thread IDs in `metadata`, which agentd stores and
+copies onto replies without reading.
+
+## Agents
+
+- An **agent** is a durable identity: ID, unique name, parent, settings.
+- A **session** is one conversation. An agent has one current session and may
+  have older ones.
+- agentd creates the **Fleet Chief** at first start. It is the root of the tree.
+- Maximum depth is 2: Fleet Chief (0), lead (1), helper (2). Helpers cannot
+  spawn.
+- Agents can stop or delete only their own descendants. The operator can stop
+  or delete anyone. Both cascade to the whole subtree.
+- agentd does not touch git. Whoever spawns an agent that writes code gives it
+  its own checkout, made with `~/.agents/tools/clone`, as `cwd`.
+
+agentd sets `AGENTD_AGENT_ID` and `AGENTD_SOCKET` for each agent, and `agentctl`
+uses them to say who is calling.
+
+## Messages
+
+Each message has one delivery record per recipient:
+
+| State | Meaning | Tick |
+|---|---|---|
+| `QUEUED` | Stored in SQLite | One |
+| `DELIVERED` | Written to the agent's process | Two |
+| `READ` | Harness confirmed it is in the agent's context | Two, blue |
+
+A UI shows the lowest state across all recipients.
+
+The harness does the mid-turn queuing. The SQLite queue exists so that messages
+survive crashes and reach agents that have no running process. After a crash,
+messages that were `DELIVERED` but not `READ` are sent again, so an agent may
+occasionally see one twice.
+
+An agent sees each message in an envelope:
+
+```text
+<message id="m_7f3a" from="Fleet Chief" from_type="agent" context="#fire-journey" tagged="you">
+Where are you blocked?
+</message>
+```
+
+It answers with `agentctl reply m_7f3a "..."`. Replies are explicit, rather than
+taken from the agent's normal output, for two reasons: one turn can read several
+messages, so its output cannot be matched to one of them; and an agent that
+should stay quiet simply does not reply. Normal output still streams as session
+updates, so a UI can show what an agent is doing.
+
+A message to an idle agent wakes it. Sending never blocks: the sender ends its
+turn and is woken by the reply.
+
+### Example: "@Fleet Chief, ask Agent Lead where they are blocked"
+
+1. AgentLens calls `SendMessage` to every agent in the channel.
+2. The Chief runs `agentctl list --filter "agent lead"`, then `agentctl send`.
+3. `WatchEvents` reports the new message. AgentLens opens the
+   Agent Lead <> Fleet Chief DM.
+4. The Lead replies, which wakes the Chief.
+5. The Chief replies to the first message. Its metadata puts the answer in the
+   right channel.
+
+### Channel rules, for AgentLens
+
+Every channel message and thread reply goes to every agent in the channel.
+Agents ignore messages that tag someone else. An untagged message **from the
+operator** is open to all.
+
+agentd works out the `tagged` value (`you`, `others` or `nobody`) from `@Name` in
+the text. In trials with Haiku, agents that had to judge this themselves answered
+messages meant for others every time.
+
+An untagged message from an **agent** is for information only and must not be
+answered. Without this, one untagged question makes every agent reply, each reply
+reaches every agent, and they never stop.
+
+## agentctl
+
+```text
+agentctl spawn --name "Project X Lead" [--harness claude] [--cwd DIR] [--message TEXT]
+agentctl list [--filter TEXT] [--json]
+agentctl send --to NAME_OR_ID TEXT
+agentctl reply MESSAGE_ID TEXT
+agentctl show MESSAGE_ID        # a message and who has read it
+agentctl prompt NAME_OR_ID TEXT # send a prompt and print the turn
+agentctl attach NAME_OR_ID      # follow an agent's output
+agentctl cancel NAME_OR_ID
+agentctl stop NAME_OR_ID
+agentctl resume NAME_OR_ID
+agentctl delete NAME_OR_ID
+```
+
+A short built-in system prompt teaches agents these commands and their place in
+the tree.
+
+## Harness adapters
+
+An adapter starts or resumes a session, sends messages, interrupts turns, and
+turns harness output into session updates.
+
+| Harness | Transport | Mid-turn messages | Read signal |
+|---|---|---|---|
+| Claude | `claude -p` with stream-json both ways | Native | `--replay-user-messages` |
+| Codex | `codex app-server` | `turn/steer` | To be confirmed |
+| Custom | ACP over stdio | Queued by agentd until the turn ends | Start of turn |
+
+A custom harness, for example one built with Pydantic AI, only has to speak ACP
+on stdin and stdout.
+
+Checked on 2026-12-26 with Claude Code 2.1.358: a message sent during a running
+tool call was read in the same turn once the call finished, and its replay event
+appeared at that moment. Codex 0.180.0 was checked only by reading its generated
+schema; the app server is marked experimental.
+
+## Limits
+
+| Setting | Default |
+|---|---|
+| Depth | 2 |
+| Agents running a turn at once | 8; further turns wait |
+| Budget per agent | $20, across all its sessions |
+| Auto-compact window | 100,000 tokens |
+
+- Claude Code rejects an auto-compact window under 100,000 tokens, so the 80,000
+  we wanted is not possible there.
+- agentd adds up the cost itself, because the budget must cover restarts. At the
+  limit it stops the agent with the reason "budget". The operator can resume it
+  with a higher budget.
+- A parent gets a notice when a child fails, has a failed turn or spends its
+  budget, so that it does not wait forever.
+- A process that dies is restarted. After three failures in a row the agent is
+  marked failed; the next message tries again.
+- Codex may report only tokens, in which case the cost is an estimate.
+
+## Storage and restarts
+
+- Socket: `$XDG_RUNTIME_DIR/agentboard/agentd.sock`
+- Database: `~/.agents/agentboard/agentd.db` (SQLite, WAL)
+- Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`
+- Every change is written with its event in one transaction, so a client that
+  reconnects with its last `sequence` misses nothing.
+- agentd runs as a systemd user unit. Stopping it stops its agents. On start,
+  interrupted turns end with `STOP_REASON_ERROR` and agents return to idle.
+- Idle processes are unloaded after a while and resumed by the next message.
+
+## Testing
+
+Target: 90% statement coverage of handwritten code; generated code is excluded.
+
+- A fake harness binary replays scripted output, so tests need no network, no
+  tokens and no real CLI. It also simulates crashes and slow turns.
+- Integration tests run the real daemon on a temporary socket and database.
+- Opt-in tests run real agents on Haiku. They catch changes in Claude Code's
+  format and show whether agents still follow the instructions:
+  `AGENTBOARD_REAL_CLAUDE=1 go test -run TestReal ./modules/agentboard`
+- `modules/agentboard/cover.sh` runs everything else and enforces the target.
+
+## Not in this version
+
+- Sandboxing and permission requests. Until then agents run as the local user,
+  Claude in `auto` permission mode with prompts denied instead of left waiting.
+  The parent and child rules prevent accidents; they are not a security boundary.
+- An ACP bridge for editors.
+- Remote access.
+- Removing old events. The `events` table grows until this is added.
+
+## Next
+
+1. Codex and generic ACP adapters
+2. AgentLens with a single chat

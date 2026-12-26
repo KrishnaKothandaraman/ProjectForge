@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "claude",
+    srcs = ["claude.go"],
+    importpath = "projectforge/modules/agentboard/harness/claude",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "//modules/agentboard/harness",
+        "@com_github_google_uuid//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "claude_test",
+    srcs = ["claude_test.go"],
+    embed = [":claude"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "//modules/agentboard/harness",
+    ],
+)

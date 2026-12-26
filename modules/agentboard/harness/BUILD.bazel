@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "harness",
+    srcs = ["harness.go"],
+    importpath = "projectforge/modules/agentboard/harness",
+    visibility = ["//visibility:public"],
+    deps = ["//modules/agentboard/gen/agentboard/v1:agentboard"],
+)

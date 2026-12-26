@@ -43,3 +43,25 @@ bazel build //cmd/todolauncher:todolauncher
 
 `bazel build //cmd/launcher:launcher` builds the launcher and its transitive
 dependencies. `bazel build //...` builds every Bazel target in the repository.
+
+## Agentboard
+
+Agentboard runs a team of command-line agents that can spawn, find, stop and
+message each other. `agentd` is the daemon and `agentctl` its client. See
+[the design](modules/agentboard/DESIGN.md).
+
+Install it as a systemd user service:
+
+```bash
+go build -o ~/.agents/tools/ ./cmd/agentd ./cmd/agentctl
+cp modules/agentboard/deploy/agentd.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now agentd
+~/.agents/tools/agentctl prompt "Fleet Chief" "Introduce yourself"
+```
+
+Settings are optional and go in `~/.agents/agentboard/config.json`; the fields are
+in `modules/agentboard/agentd/config.go`. After changing the `.proto` file, run
+`go generate ./modules/agentboard`.
+
+Run the tests with `modules/agentboard/cover.sh`.

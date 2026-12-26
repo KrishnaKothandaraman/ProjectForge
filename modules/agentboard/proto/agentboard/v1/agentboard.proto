@@ -1,0 +1,447 @@
+syntax = "proto3";
+
+package agentboard.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "projectforge/modules/agentboard/gen/agentboard/v1;agentboardv1";
+
+// Callers identify themselves with the "agentd-agent-id" request metadata key.
+// agentctl fills it from $AGENTD_AGENT_ID, which agentd sets for every agent.
+// A call without it comes from the operator (a person or a UI).
+// This is a guard rail between cooperating agents, not authentication.
+
+// AgentService manages the agent tree and the messages between agents.
+service AgentService {
+  // Creates an agent under a parent and starts its first session.
+  // RESOURCE_EXHAUSTED past the depth limit, ALREADY_EXISTS for a taken name.
+  rpc SpawnAgent(SpawnAgentRequest) returns (SpawnAgentResponse);
+  rpc GetAgent(GetAgentRequest) returns (GetAgentResponse);
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+
+  // Stops an agent and all its descendants, deepest first. Agents may only
+  // stop their own descendants. Resume with SessionService.ResumeSession.
+  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+  // Stops the subtree, then hides it and frees its names. History is kept.
+  // Same permission rule as StopAgent.
+  rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
+
+  // Durably queues a message for one or more agents. Returns once stored.
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  // Answers a message. The reply goes to the original sender and carries the
+  // original metadata, so a UI can place it in the right channel or thread.
+  rpc ReplyMessage(ReplyMessageRequest) returns (ReplyMessageResponse);
+  rpc GetMessage(GetMessageRequest) returns (GetMessageResponse);
+
+  // Replays stored events after a cursor, then streams live ones.
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
+}
+
+// SessionService mirrors the Agent Client Protocol session methods.
+// The ACP name is given for each method.
+service SessionService {
+  // ACP: initialize
+  rpc Initialize(InitializeRequest) returns (InitializeResponse);
+  // ACP: session/new. Gives an existing agent a fresh conversation, which
+  // replaces its current one. Use SpawnAgent to create an agent.
+  rpc NewSession(NewSessionRequest) returns (NewSessionResponse);
+  // ACP: session/resume. Makes an earlier session current again and brings a
+  // stopped agent back to idle.
+  rpc ResumeSession(ResumeSessionRequest) returns (ResumeSessionResponse);
+  // ACP: session/list
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  // ACP: session/prompt with its session/update notifications. Uses the same
+  // queue as SendMessage. The stream ends when the turn that read it ends.
+  rpc Prompt(PromptRequest) returns (stream PromptResponse);
+  // ACP: session/cancel. Interrupts the current turn; the session stays usable.
+  rpc CancelTurn(CancelTurnRequest) returns (CancelTurnResponse);
+}
+
+// ---------------------------------------------------------------- Agents
+
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;
+  // Waiting for messages. The process may be unloaded; a message reloads it.
+  AGENT_STATE_IDLE = 1;
+  AGENT_STATE_RUNNING = 2;
+  // Stopped on request or by its budget. Refuses messages until resumed.
+  AGENT_STATE_STOPPED = 3;
+  // The harness crashed repeatedly. The next message tries again.
+  AGENT_STATE_FAILED = 4;
+}
+
+message Agent {
+  // Stable for the life of the agent and never reused.
+  string id = 1;
+  // Human-readable and unique among agents that are not deleted.
+  string name = 2;
+  // Empty only for the Fleet Chief.
+  string parent_id = 3;
+  // 0 for the Fleet Chief, 1 for its children, 2 for its grandchildren.
+  int32 depth = 4;
+  string description = 5;
+  AgentState state = 6;
+  // Why the agent is STOPPED or FAILED.
+  string state_reason = 7;
+  AgentConfig config = 8;
+  string current_session_id = 9;
+  Usage usage = 10;
+  google.protobuf.Timestamp create_time = 11;
+  google.protobuf.Timestamp last_active_time = 12;
+  google.protobuf.Timestamp delete_time = 13;
+}
+
+// Unset fields take the daemon's configured defaults.
+message AgentConfig {
+  // Name of a harness in the daemon config, such as "claude" or "codex".
+  string harness = 1;
+  string model = 2;
+  // Absolute working directory. Defaults to the parent's.
+  string cwd = 3;
+  string system_prompt = 4;
+  optional double budget_usd = 5;
+  optional int64 auto_compact_tokens = 6;
+}
+
+message Usage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  // As reported by the harness, or estimated when it reports only tokens.
+  double cost_usd = 3;
+  bool cost_estimated = 4;
+}
+
+message SpawnAgentRequest {
+  string name = 1;
+  string description = 2;
+  // Defaults to the caller, or to the Fleet Chief for the operator. An agent
+  // may only spawn under itself.
+  string parent_id = 3;
+  AgentConfig config = 4;
+  // First message, sent as the caller. Optional.
+  string initial_message = 5;
+}
+
+message SpawnAgentResponse {
+  Agent agent = 1;
+  // Set when initial_message was given.
+  Message message = 2;
+}
+
+message GetAgentRequest {
+  string agent_id = 1;
+}
+
+message GetAgentResponse {
+  Agent agent = 1;
+}
+
+message ListAgentsRequest {
+  // Case-insensitive substring of the name or description.
+  string filter = 1;
+  // Only descendants of this agent.
+  string ancestor_id = 2;
+  // Empty means every state.
+  repeated AgentState states = 3;
+  bool include_deleted = 4;
+}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message StopAgentRequest {
+  string agent_id = 1;
+  string reason = 2;
+  // Time allowed for a running turn to finish before it is interrupted.
+  google.protobuf.Duration grace_period = 3;
+}
+
+message StopAgentResponse {
+  // Every agent that was stopped, descendants included.
+  repeated string stopped_agent_ids = 1;
+}
+
+message DeleteAgentRequest {
+  string agent_id = 1;
+}
+
+message DeleteAgentResponse {
+  repeated string deleted_agent_ids = 1;
+}
+
+// -------------------------------------------------------------- Messages
+
+message Participant {
+  oneof kind {
+    string agent_id = 1;
+    // A non-agent sender, such as "agentlens" or "agentctl".
+    string client = 2;
+  }
+}
+
+message Message {
+  string id = 1;
+  Participant sender = 2;
+  string text = 3;
+  // Short label shown to the recipient, such as "#fire-journey". Optional.
+  string context = 4;
+  // Set on replies.
+  string in_reply_to = 5;
+  // Opaque to agentd and copied onto replies. UIs keep channel and thread IDs
+  // here.
+  google.protobuf.Struct metadata = 6;
+  // One per recipient agent. Empty when the recipient is a client, which
+  // receives the message through WatchEvents.
+  repeated Delivery deliveries = 7;
+  google.protobuf.Timestamp create_time = 8;
+  // Sent by Prompt: the caller reads the streamed output, so the agent gets
+  // the bare text and is not asked to reply.
+  bool direct = 9;
+}
+
+enum DeliveryState {
+  DELIVERY_STATE_UNSPECIFIED = 0;
+  // Stored by agentd.
+  DELIVERY_STATE_QUEUED = 1;
+  // Handed to the agent's process.
+  DELIVERY_STATE_DELIVERED = 2;
+  // The harness confirmed it entered the agent's context.
+  DELIVERY_STATE_READ = 3;
+  DELIVERY_STATE_FAILED = 4;
+}
+
+message Delivery {
+  string agent_id = 1;
+  DeliveryState state = 2;
+  string error = 3;
+  google.protobuf.Timestamp update_time = 4;
+}
+
+message SendMessageRequest {
+  repeated string recipient_agent_ids = 1;
+  string text = 2;
+  string context = 3;
+  google.protobuf.Struct metadata = 4;
+  // Repeating a call with the same key returns the first message.
+  string idempotency_key = 5;
+  // Name to record for a non-agent sender. Ignored for agents.
+  string client = 6;
+}
+
+message SendMessageResponse {
+  Message message = 1;
+}
+
+message ReplyMessageRequest {
+  string message_id = 1;
+  string text = 2;
+  string idempotency_key = 3;
+}
+
+message ReplyMessageResponse {
+  Message message = 1;
+}
+
+message GetMessageRequest {
+  string message_id = 1;
+}
+
+message GetMessageResponse {
+  Message message = 1;
+}
+
+// ---------------------------------------------------------------- Events
+
+message Event {
+  // Strictly increasing. Pass the last one seen to WatchEvents to continue.
+  int64 sequence = 1;
+  google.protobuf.Timestamp time = 2;
+  oneof kind {
+    // Agent created or changed; carries its full current state.
+    Agent agent_changed = 3;
+    string agent_deleted_id = 4;
+    // Any new message, agent-to-agent ones and replies included.
+    Message message_created = 5;
+    DeliveryChanged delivery_changed = 6;
+    SessionUpdate session_update = 7;
+  }
+}
+
+message DeliveryChanged {
+  string message_id = 1;
+  Delivery delivery = 2;
+}
+
+message WatchEventsRequest {
+  // 0 replays everything retained.
+  int64 after_sequence = 1;
+  // Skip the replay and send only new events.
+  bool live_only = 2;
+  // Empty means every agent.
+  repeated string agent_ids = 3;
+  // Session updates are high volume, so they are opt-in.
+  bool include_session_updates = 4;
+}
+
+message WatchEventsResponse {
+  Event event = 1;
+}
+
+// -------------------------------------------------------------- Sessions
+
+message InitializeRequest {
+  uint32 protocol_version = 1;
+  string client_name = 2;
+  string client_version = 3;
+}
+
+message InitializeResponse {
+  uint32 protocol_version = 1;
+  string server_version = 2;
+  repeated HarnessInfo harnesses = 3;
+  Limits limits = 4;
+}
+
+message HarnessInfo {
+  string name = 1;
+  // Accepts messages in the middle of a turn.
+  bool supports_steering = 2;
+  bool supports_resume = 3;
+  // Confirms reads. Without it, READ is inferred when the turn starts.
+  bool reports_reads = 4;
+}
+
+message Limits {
+  int32 max_depth = 1;
+  int32 max_running_agents = 2;
+  double default_budget_usd = 3;
+  int64 default_auto_compact_tokens = 4;
+}
+
+message Session {
+  string id = 1;
+  string agent_id = 2;
+  // The harness's own session or thread ID, used to resume it.
+  string harness_session_id = 3;
+  string cwd = 4;
+  Usage usage = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+}
+
+message NewSessionRequest {
+  string agent_id = 1;
+}
+
+message NewSessionResponse {
+  Session session = 1;
+}
+
+message ResumeSessionRequest {
+  string session_id = 1;
+  // New budget for the agent, needed after it stopped for its budget.
+  // Operator only.
+  optional double budget_usd = 2;
+}
+
+message ResumeSessionResponse {
+  Session session = 1;
+}
+
+message ListSessionsRequest {
+  // Empty means every agent.
+  string agent_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+  string next_page_token = 2;
+}
+
+message PromptRequest {
+  // Must be the agent's current session.
+  string session_id = 1;
+  string text = 2;
+}
+
+message PromptResponse {
+  oneof kind {
+    // Always first.
+    Message message = 1;
+    SessionUpdate update = 2;
+    // Always last.
+    StopReason stop_reason = 3;
+  }
+}
+
+message CancelTurnRequest {
+  string session_id = 1;
+}
+
+message CancelTurnResponse {}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  STOP_REASON_END_TURN = 1;
+  STOP_REASON_MAX_TOKENS = 2;
+  STOP_REASON_MAX_TURN_REQUESTS = 3;
+  STOP_REASON_REFUSAL = 4;
+  STOP_REASON_CANCELLED = 5;
+  // Not in ACP: the harness or its process failed.
+  STOP_REASON_ERROR = 6;
+}
+
+message SessionUpdate {
+  string agent_id = 1;
+  string session_id = 2;
+  string turn_id = 3;
+  oneof kind {
+    TurnStarted turn_started = 4;
+    TurnEnded turn_ended = 5;
+    TextChunk agent_message_chunk = 6;
+    TextChunk agent_thought_chunk = 7;
+    ToolCall tool_call = 8;
+    ToolCallUpdate tool_call_update = 9;
+    Compaction compaction = 10;
+  }
+}
+
+message TurnStarted {}
+
+message TurnEnded {
+  StopReason stop_reason = 1;
+  string error = 2;
+  Usage usage = 3;
+}
+
+message TextChunk {
+  string text = 1;
+}
+
+enum ToolCallStatus {
+  TOOL_CALL_STATUS_UNSPECIFIED = 0;
+  TOOL_CALL_STATUS_PENDING = 1;
+  TOOL_CALL_STATUS_IN_PROGRESS = 2;
+  TOOL_CALL_STATUS_COMPLETED = 3;
+  TOOL_CALL_STATUS_FAILED = 4;
+}
+
+message ToolCall {
+  string id = 1;
+  string title = 2;
+  google.protobuf.Struct input = 3;
+  ToolCallStatus status = 4;
+}
+
+message ToolCallUpdate {
+  string id = 1;
+  ToolCallStatus status = 2;
+  string output = 3;
+}
+
+message Compaction {}

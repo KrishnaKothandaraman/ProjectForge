@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "store",
+    srcs = ["store.go"],
+    importpath = "projectforge/modules/agentboard/store",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "@org_golang_google_protobuf//encoding/protojson:go_default_library",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
+        "@org_modernc_sqlite//:go_default_library",
+        "@org_modernc_sqlite//lib:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = ["store_test.go"],
+    embed = [":store"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
+    ],
+)
