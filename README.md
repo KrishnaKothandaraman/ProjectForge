@@ -107,6 +107,14 @@ Agents can address you with `@` and your user name (`-user` gives another name).
 Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
+An agent can unsubscribe from a thread or a whole channel, with the command that the
+channel's introduction gives it. It then gets none of your messages there, nor the
+answers to them, unless you tag it. `PUT` undoes it:
+
+```sh
+curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGENTD_AGENT_ID
+```
+
 Chats show how many messages are unread, and chats with an agent a red dot as well. A
 message counts as read once its chat is the selected one while you use the page.
 

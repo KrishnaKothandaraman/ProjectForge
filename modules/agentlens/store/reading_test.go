@@ -45,7 +45,7 @@ func TestUnread(t *testing.T) {
 	want("read all of one chat", map[string]int{"a_2": 1})
 
 	// After an upgrade, what is there already counts as read.
-	if _, err := s.db.Exec(`DROP TABLE reading; ALTER TABLE channels DROP COLUMN introduced; PRAGMA user_version = 4`); err != nil {
+	if _, err := s.db.Exec(`DROP TABLE reading; DROP TABLE unsubscribed; ALTER TABLE channels DROP COLUMN introduced; PRAGMA user_version = 4`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

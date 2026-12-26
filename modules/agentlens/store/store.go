@@ -116,6 +116,10 @@ var upgrades = []string{
 	// This time they learn the user's name.
 	`ALTER TABLE channels ADD COLUMN introduced INTEGER NOT NULL DEFAULT 0;
 	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
+	// Agents that do not want a thread, by its first message, or a channel. All
+	// need channels explained again, to learn that they can choose this.
+	`CREATE TABLE unsubscribed (conversation TEXT NOT NULL, agent_id TEXT NOT NULL, PRIMARY KEY (conversation, agent_id));
+	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

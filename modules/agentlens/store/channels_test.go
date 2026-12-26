@@ -72,6 +72,17 @@ func TestIntroduceAgain(t *testing.T) {
 		t.Errorf("reached after the upgrade = %v", got)
 	}
 	say("m_2", 1)
+
+	// The upgrade to unsubscribing does the same.
+	if _, err := s.db.Exec(`DROP TABLE unsubscribed`); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgrade(s.db, 6); err != nil {
+		t.Fatal(err)
+	}
+	if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != 0 {
+		t.Errorf("reached after the second upgrade = %v", got)
+	}
 }
 
 func TestDeliveries(t *testing.T) {
