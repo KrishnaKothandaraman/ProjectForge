@@ -93,14 +93,16 @@ func (s *Server) follow(ctx context.Context) error {
 	s.setAgents(list.Agents)
 	s.setConnected(true)
 
-	failed := make(chan error, 3)
+	failed := make(chan error, 4)
 	go func() { failed <- receive(live, func(e *pb.Event) error { s.applyLive(e); return nil }) }()
 	go func() {
 		failed <- receive(messages, func(e *pb.Event) error { return s.applyMessage(ctx, agentd, e) })
 	}()
 	go func() { failed <- s.sendPending(ctx) }()
+	go func() { failed <- s.sendInstructions(ctx) }()
 	err = <-failed
 	cancel()
+	<-failed
 	<-failed
 	<-failed
 	return err
@@ -277,7 +279,7 @@ func toAgent(a *pb.Agent) Agent {
 		State: states[a.State], StateReason: a.StateReason,
 		CostUSD: a.Usage.GetCostUsd(), SpentUSD: a.Usage.GetCostUsd() - a.CostUsdAtReset, BudgetUSD: a.Config.GetBudgetUsd(),
 		Deleted:     a.DeleteTime != nil,
-		Personality: a.Personality, Picture: pictureURL(a), picture: a.Picture,
+		Personality: a.Personality, Picture: pictureURL(a.Id, a.Picture.GetId()), extra: a.ExtraInstructions,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
 		Compacting: compacting,
 	}
@@ -312,8 +314,13 @@ func (s *Server) setAgents(agents []*pb.Agent) {
 	defer s.mu.Unlock()
 	s.known = nil
 	for _, a := range agents {
-		s.known = append(s.known, toAgent(a))
+		agent, copied := s.adopt(a)
+		s.known = append(s.known, agent)
+		if copied && !agent.Deleted && (agent.extra == nil || *agent.extra != instructions(agent)) {
+			s.outdate(agent.ID)
+		}
 	}
+	s.outdate("") // agentd ignores it if nothing has changed.
 	s.publish(update{Type: "agents", Agents: s.known})
 }
 
@@ -323,7 +330,12 @@ func (s *Server) applyLive(e *pb.Event) {
 	defer s.mu.Unlock()
 	switch k := e.Kind.(type) {
 	case *pb.Event_AgentChanged:
-		agent := toAgent(k.AgentChanged)
+		agent, copied := s.adopt(k.AgentChanged)
+		// Only if it has none: another AgentLens may have given it different ones,
+		// and the two must not go on replacing each other's.
+		if copied && !agent.Deleted && agent.extra == nil {
+			s.outdate(agent.ID)
+		}
 		i := slices.IndexFunc(s.known, func(a Agent) bool { return a.ID == agent.ID })
 		if i < 0 {
 			s.known = append(s.known, agent)

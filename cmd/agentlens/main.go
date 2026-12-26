@@ -29,6 +29,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "profile" {
+		if err := profile(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentlens:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	home, _ := os.UserHomeDir()
 	port := flag.Int("port", 7717, "port on 127.0.0.1")
 	socket := flag.String("agentd", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "agentboard", "agentd.sock"), "agentd's unix socket")
@@ -39,7 +46,7 @@ func main() {
 	if u, err := user.Current(); err == nil {
 		login = u.Username
 	}
-	name := flag.String("user", login, "your name, for agents to address you with @")
+	name := flag.String("user", login, "what agents address you with, after @, unless your profile has a tag")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

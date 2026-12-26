@@ -103,7 +103,7 @@ A channel is a chat with several agents about one agenda item, and the Administr
 always in it. Creating one also creates its todo in `~/.agents/todos` (`-todos` names
 another directory) and its workspace, unless an existing todo is chosen. A message
 goes to all members. `@Name` says who should answer; without it, any of them may.
-Agents can address you with `@` and your user name (`-user` gives another name).
+Agents can address you with `@` and the tag in your profile.
 Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
@@ -118,10 +118,33 @@ curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGE
 Chats show how many messages are unread, and chats with an agent a red dot as well. A
 message counts as read once its chat is the selected one while you use the page.
 
-Each agent has a picture and can have a personality, which AgentLens can change. An
-agent changes its own picture with `agentctl picture shades-grin` or
-`agentctl picture --file me.png`. The user's own picture is set in the sidebar and
-kept in AgentLens's database.
+You and each agent have a profile: a tag, a full name, what to call you or it, a
+picture, a description and a personality. Profiles are in AgentLens's database. Yours
+tells agents who they work for. This changes it, at once and for all agents:
+
+```sh
+/opt/apps/runtime/agentlens profile --name "Sam Example" --call "Sam,Sammy"
+```
+
+`--tag` replaces your user name as your tag, and a name in front, as in
+`agentlens profile "Project X Lead" --description "..."`, takes an agent's profile. An
+agent's tag is always its name in agentd. Your picture and the agents' pictures and
+personalities can also be set in the web app.
+
+Agents look people and each other up by tag or name:
+
+```sh
+curl -sS --get http://127.0.0.1:7717/api/profiles --data-urlencode "name=sam"
+```
+
+Every agent can read every profile, so keep private facts out of them. Agents can
+change only their own picture, with `agentctl picture shades-grin` or
+`agentctl picture --file me.png`. AgentLens has no login: it refuses other changes
+unless they come from a browser or from `agentlens profile`, which stops mistakes but
+not an agent that pretends to be you.
+
+AgentLens hands agentd the text that agents need, such as your name and their
+personality. agentd stores it without knowing about profiles.
 
 `agentctl list` shows how large each agent's context is. `agentctl compact NAME` makes
 it smaller, which makes further turns cheaper.

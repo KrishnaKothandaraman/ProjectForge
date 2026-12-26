@@ -11,7 +11,10 @@ import (
 // undoChannels takes a database back to the version before channels, and so also
 // before the user's picture and what is unread.
 const undoChannels = `DROP INDEX messages_thread; ALTER TABLE messages DROP COLUMN thread; ALTER TABLE messages DROP COLUMN thread_read;
-	DROP TABLE channels; DROP TABLE channel_members; DROP TABLE deliveries; DROP TABLE my_picture; DROP TABLE reading; DROP TABLE unsubscribed;`
+	DROP TABLE channels; DROP TABLE channel_members; DROP TABLE deliveries; DROP TABLE profiles; DROP TABLE reading; DROP TABLE unsubscribed;`
+
+// undoProfiles brings back version 7.
+const undoProfiles = `DROP TABLE profiles; CREATE TABLE my_picture (one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);`
 
 func TestStore(t *testing.T) {
 	ctx := context.Background()

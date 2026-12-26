@@ -120,6 +120,14 @@ var upgrades = []string{
 	// need channels explained again, to learn that they can choose this.
 	`CREATE TABLE unsubscribed (conversation TEXT NOT NULL, agent_id TEXT NOT NULL, PRIMARY KEY (conversation, agent_id));
 	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
+	// Profiles of the user, whose agent_id is empty, and of agents. call_names is a
+	// JSON list. The user's picture moves here; agents' come from agentd.
+	`CREATE TABLE profiles (agent_id TEXT PRIMARY KEY, tag TEXT NOT NULL, name TEXT NOT NULL, call_names TEXT NOT NULL,
+		description TEXT NOT NULL, personality TEXT NOT NULL,
+		picture_id TEXT NOT NULL DEFAULT '', picture_type TEXT NOT NULL DEFAULT '', picture BLOB);
+	INSERT INTO profiles (agent_id, tag, name, call_names, description, personality) VALUES ('', '', '', '[]', '', '');
+	UPDATE profiles SET (picture_id, picture_type, picture) = (SELECT id, type, data FROM my_picture) WHERE EXISTS (SELECT 1 FROM my_picture);
+	DROP TABLE my_picture;`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

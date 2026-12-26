@@ -51,7 +51,7 @@ type Agent struct {
 	// compacts shortly before that.
 	CompactWindow int64 `json:"compactWindow,omitempty"`
 
-	picture *pb.Picture
+	extra *string // The instructions that agentd has from us. Nil if none, not even empty ones.
 }
 
 // Step is one thing an agent did in its latest turn.
@@ -108,8 +108,9 @@ type Server struct {
 	tasks    pb.ScheduleServiceClient
 	static   fs.FS
 	todos    todos.Home
-	user     string        // Their name, or empty.
+	user     string        // Their tag while their profile has none, or empty.
 	outbox   chan struct{} // signals a new pending message
+	instruct chan struct{} // signals an addition to outdated
 	retry    time.Duration
 	shutdown context.Context
 	creating sync.Mutex // held while creating a channel
@@ -122,13 +123,16 @@ type Server struct {
 	limits    []Limit        // never nil
 	schedules []Schedule     // never nil
 	unread    map[string]int // as last published
+	// outdated has the IDs of agents whose instructions agentd must get from us, and
+	// "" for the shared ones.
+	outdated map[string]bool
 }
 
 // New creates a server. ctx ends open browser streams.
 func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, tasks pb.ScheduleServiceClient, static fs.FS, home todos.Home, user string) *Server {
 	return &Server{
 		store: st, agents: agents, tasks: tasks, static: static, todos: home, user: user, shutdown: ctx, retry: time.Second,
-		outbox: make(chan struct{}, 1), clients: map[chan []byte]bool{}, steps: map[string][]Step{},
+		outbox: make(chan struct{}, 1), instruct: make(chan struct{}, 1), outdated: map[string]bool{}, clients: map[chan []byte]bool{}, steps: map[string][]Step{},
 		limits: []Limit{}, schedules: []Schedule{},
 	}
 }
@@ -151,6 +155,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/agents/{id}", s.patchAgent)
 	mux.HandleFunc("GET /api/agents/{id}/picture", s.picture)
 	mux.HandleFunc("PUT /api/agents/{id}/picture", s.putPicture)
+	mux.HandleFunc("GET /api/profiles", s.findProfiles)
+	mux.HandleFunc("PATCH /api/profiles/{id}", s.patchProfile)
 	mux.HandleFunc("GET /api/me/picture", s.myPicture)
 	mux.HandleFunc("PUT /api/me/picture", s.putMyPicture)
 	mux.HandleFunc("GET /api/schedules/preview", s.previewSchedule)

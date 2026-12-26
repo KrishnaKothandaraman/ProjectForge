@@ -1,8 +1,11 @@
-load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 
 go_library(
     name = "agentlens_lib",
-    srcs = ["main.go"],
+    srcs = [
+        "main.go",
+        "profile.go",
+    ],
     importpath = "projectforge/cmd/agentlens",
     visibility = ["//visibility:private"],
     deps = [
@@ -20,4 +23,11 @@ go_binary(
     name = "agentlens",
     embed = [":agentlens_lib"],
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "agentlens_test",
+    srcs = ["profile_test.go"],
+    embed = [":agentlens_lib"],
+    deps = ["//modules/agentlens/server"],
 )

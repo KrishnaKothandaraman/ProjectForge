@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,28 +21,19 @@ type Me struct {
 var pictureTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 func (s *Server) me(ctx context.Context) (*Me, error) {
-	id, err := s.store.MyPictureID(ctx)
-	if err != nil || id == "" {
-		return &Me{Name: s.user}, err
+	p, err := s.person(ctx)
+	if err != nil || p.PictureID == "" {
+		return &Me{Name: p.Tag}, err
 	}
-	return &Me{Name: s.user, Picture: "/api/me/picture?v=" + id}, nil
+	return &Me{Name: p.Tag, Picture: "/api/me/picture?v=" + p.PictureID}, nil
 }
 
-func (s *Server) myPicture(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.MyPicture(r.Context())
-	if err != nil {
-		slog.Error("read the user's picture", "error", err)
-		respondError(w, http.StatusInternalServerError, "could not read the picture")
-		return
-	}
-	if p == nil {
-		http.NotFound(w, r)
-		return
-	}
-	servePicture(w, r, p.ID, p.Type, bytes.NewReader(p.Data))
-}
+func (s *Server) myPicture(w http.ResponseWriter, r *http.Request) { s.sendPicture(w, r, "") }
 
 func (s *Server) putMyPicture(w http.ResponseWriter, r *http.Request) {
+	if !fromOperator(w, r) {
+		return
+	}
 	data, ok := readPicture(w, r)
 	if !ok {
 		return
@@ -68,7 +58,7 @@ func (s *Server) putMyPicture(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setMyPicture(ctx context.Context, p store.Picture) (*Me, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.store.SetMyPicture(ctx, p); err != nil {
+	if err := s.store.SetPicture(ctx, "", p); err != nil {
 		return nil, err
 	}
 	me, err := s.me(ctx)

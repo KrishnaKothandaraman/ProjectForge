@@ -307,30 +307,37 @@ func (s *Server) address(ctx context.Context, m *store.Message) (*pb.SendMessage
 		return nil, err
 	}
 	if slices.ContainsFunc(req.RecipientAgentIds, func(id string) bool { return !slices.Contains(reached, id) }) {
-		req.Text = s.introduce(channel, names) + req.Text
+		person, err := s.person(ctx)
+		if err != nil {
+			return nil, err
+		}
+		req.Text = s.introduce(channel, person, names) + req.Text
 	}
 	return req, nil
 }
 
 // introduce explains a channel to agents that do not know it yet. When agents have
 // to learn something new here, an upgrade of the database can set introduced again.
-func (s *Server) introduce(c *store.Channel, names []string) string {
+func (s *Server) introduce(c *store.Channel, person store.Profile, names []string) string {
 	agenda := c.TodoID
 	list := s.allTodos()
 	if i := slices.IndexFunc(list, func(t todos.Todo) bool { return t.ID == c.TodoID }); i >= 0 {
 		agenda = fmt.Sprintf("%q, in %s", list[i].Title, list[i].Path)
 	}
-	operator := ""
-	if s.user != "" { // Without an @, which would address someone.
-		operator = " Address the operator in the same way, as " + strings.ReplaceAll(s.user, "@", "") + "."
+	owner, address := "the operator", ""
+	if person.Name != "" {
+		owner = mention(person.Name) + ", the human you work for,"
+	}
+	if person.Tag != "" {
+		address = " Address " + callName(person) + " in the same way, as " + mention(person.Tag) + "."
 	}
 	// Agents have $AGENTD_AGENT_ID in their environment.
-	return fmt.Sprintf(`[About #%s, for those who do not know this yet: it is a channel of the operator with %s.
+	return fmt.Sprintf(`[About #%s, for those who do not know this yet: it is a channel of %s with %s.
 Agenda: %s
 Workspace: %s
 Everyone in the channel gets every message and every reply, unless they unsubscribe. Answer with agentctl reply. Put @ and a name in your text to address one member.%s
 To start a message of your own here, use agentctl send --context "#%s" --to "Name,Other Name" with every member.
 To get no more of a thread that does not concern you, run: curl -sS -X DELETE "%s/api/subscriptions/THREAD_ID/$AGENTD_AGENT_ID". THREAD_ID is the message that the thread is about, as given at the top of the operator's messages in it. The operator still reaches you there with @ and your name. With PUT instead of DELETE you get it again. For the whole channel, the ID is %s.]
 
-`, c.Name, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), operator, c.Name, s.URL, c.ID)
+`, c.Name, owner, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), address, c.Name, s.URL, c.ID)
 }

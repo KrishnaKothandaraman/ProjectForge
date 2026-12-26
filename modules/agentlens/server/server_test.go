@@ -37,16 +37,20 @@ type fakeAgentd struct {
 	mu      sync.Mutex
 	changed *sync.Cond
 	root    string
+	dir     string // For pictures.
 	events  []*pb.Event
 	byKey   map[string]*pb.Message
 	refuse  error
 	loseAck bool // Accept a message, then fail the call.
 	limits  *pb.AccountLimits
-	old     bool // Does not know about limits.
+	old     bool        // Does not know about limits.
+	agents  []*pb.Agent // Further ones that it has from the start.
+	extra   map[string]string
+	shared  []string
 }
 
 func newFakeAgentd() *fakeAgentd {
-	f := &fakeAgentd{root: "a_chief", byKey: map[string]*pb.Message{}}
+	f := &fakeAgentd{root: "a_chief", byKey: map[string]*pb.Message{}, extra: map[string]string{}}
 	f.changed = sync.NewCond(&f.mu)
 	return f
 }
@@ -66,7 +70,7 @@ func (f *fakeAgentd) addLocked(e *pb.Event) {
 func (f *fakeAgentd) ListAgents(context.Context, *pb.ListAgentsRequest) (*pb.ListAgentsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return &pb.ListAgentsResponse{Agents: []*pb.Agent{{Id: f.root, Name: "Fleet Chief", State: pb.AgentState_AGENT_STATE_IDLE}}}, nil
+	return &pb.ListAgentsResponse{Agents: append([]*pb.Agent{{Id: f.root, Name: "Fleet Chief", State: pb.AgentState_AGENT_STATE_IDLE}}, f.agents...)}, nil
 }
 
 func (f *fakeAgentd) GetAccountLimits(ctx context.Context, req *pb.GetAccountLimitsRequest) (*pb.GetAccountLimitsResponse, error) {
@@ -79,7 +83,13 @@ func (f *fakeAgentd) GetAccountLimits(ctx context.Context, req *pb.GetAccountLim
 }
 
 func (f *fakeAgentd) UpdateAgent(_ context.Context, req *pb.UpdateAgentRequest) (*pb.UpdateAgentResponse, error) {
-	changed := &pb.Agent{Id: req.AgentId, Name: req.GetName(), Personality: req.GetPersonality(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}, Usage: &pb.Usage{CostUsd: 3}}
+	if req.ExtraInstructions != nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.extra[req.AgentId] = *req.ExtraInstructions
+		return &pb.UpdateAgentResponse{}, nil
+	}
+	changed := &pb.Agent{Id: req.AgentId, Name: req.GetName(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}, Usage: &pb.Usage{CostUsd: 3}}
 	if req.ResetSpent {
 		changed.CostUsdAtReset = 2.5
 	}
@@ -87,8 +97,19 @@ func (f *fakeAgentd) UpdateAgent(_ context.Context, req *pb.UpdateAgentRequest) 
 	return &pb.UpdateAgentResponse{Agent: a}, err
 }
 
+func (f *fakeAgentd) SetSharedInstructions(_ context.Context, req *pb.SetSharedInstructionsRequest) (*pb.SetSharedInstructionsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shared = append(f.shared, req.Text)
+	return &pb.SetSharedInstructionsResponse{}, nil
+}
+
 func (f *fakeAgentd) SetPicture(_ context.Context, req *pb.SetPictureRequest) (*pb.SetPictureResponse, error) {
-	a, err := f.change(&pb.Agent{Id: req.AgentId, Picture: &pb.Picture{Id: "p_" + string(req.GetData())}})
+	path := filepath.Join(f.dir, "new.png")
+	if err := os.WriteFile(path, req.GetData(), 0o600); err != nil {
+		return nil, err
+	}
+	a, err := f.change(&pb.Agent{Id: req.AgentId, Picture: &pb.Picture{Id: "p_" + string(req.GetData()), Type: "image/png", Path: path}})
 	return &pb.SetPictureResponse{Agent: a}, err
 }
 
@@ -191,11 +212,17 @@ type env struct {
 
 func start(t *testing.T) *env {
 	t.Helper()
+	return startWith(t, newFakeAgentd())
+}
+
+func startWith(t *testing.T, agentd *fakeAgentd) *env {
+	t.Helper()
+	agentd.dir = t.TempDir()
 	st, err := store.Open(filepath.Join(t.TempDir(), "lens.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, agentd: newFakeAgentd(), tasks: &fakeSchedules{}, store: st, todos: todos.At(filepath.Join(t.TempDir(), "todos"))}
+	e := &env{t: t, agentd: agentd, tasks: &fakeSchedules{}, store: st, todos: todos.At(filepath.Join(t.TempDir(), "todos"))}
 	var mu sync.Mutex
 	var listener *bufconn.Listener
 	e.listen = func() {
@@ -220,11 +247,11 @@ func start(t *testing.T) *env {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.server = New(ctx, st, pb.NewAgentServiceClient(conn), pb.NewScheduleServiceClient(conn), fstest.MapFS{"index.html": {Data: []byte("the app")}}, e.todos, "sam")
 	e.server.retry = 20 * time.Millisecond
-	done := make(chan struct{})
-	go func() { e.server.Run(ctx); close(done) }()
 	web := httptest.NewServer(e.server.Handler())
 	e.url = web.URL
 	e.server.URL = web.URL
+	done := make(chan struct{})
+	go func() { e.server.Run(ctx); close(done) }()
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -251,6 +278,9 @@ func (e *env) request(method, path, body string, header ...string) (int, string)
 	req, err := http.NewRequest(method, e.url+path, strings.NewReader(body))
 	if err != nil {
 		e.t.Fatal(err)
+	}
+	if !slices.Contains(header, "Origin") {
+		req.Header.Set("Sec-Fetch-Site", "same-origin") // As a browser does.
 	}
 	for i := 0; i < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
@@ -434,6 +464,11 @@ func TestProfiles(t *testing.T) {
 	check("PATCH", "a_fox", `{"resetSpent":true}`, 200, `"costUsd":3,"spentUsd":0.5`)
 	for _, bad := range []string{`{}`, `{"resetSpent":false}`, `{"resetSpent":1}`, `{"budgetUsd":null}`, `{"budgetUsd":"30"}`, `{"budgetUsd":NaN}`, `{"budgetUsd":1e999}`} {
 		check("PATCH", "a_fox", bad, 400, `"error"`)
+	}
+	check("PATCH", "a_fox", `{"name":"Fox","personality":"Dry"}`, 200, `"personality":"Dry"`)
+	check("PATCH", "a_fox", `{"personality":"`+strings.Repeat("x", maxAbout+1)+`"}`, 400, "10000")
+	if status, _ := e.request("PATCH", "/api/agents/a_fox", `{"personality":"x"}`, "Sec-Fetch-Site", ""); status != 403 {
+		t.Errorf("a change by an agent = %d", status)
 	}
 	check("PATCH", "a_lost", `{"personality":""}`, 404, `"error"`)
 	check("PUT", "a_fox/picture", "new", 200, `"picture":"/api/agents/a_fox/picture?v=p_new"`)
