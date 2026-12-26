@@ -53,11 +53,12 @@ message each other. `agentd` is the daemon and `agentctl` its client. See
 Install it as a systemd user service:
 
 ```bash
-go build -o ~/.agents/tools/ ./cmd/agentd ./cmd/agentctl
+bazel build -c opt //cmd/agentd //cmd/agentctl
+sudo install -m 755 bazel-bin/cmd/agentd/agentd_/agentd bazel-bin/cmd/agentctl/agentctl_/agentctl /opt/apps/runtime/
 cp modules/agentboard/deploy/agentd.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agentd
-~/.agents/tools/agentctl prompt "Fleet Chief" "Introduce yourself"
+/opt/apps/runtime/agentctl prompt "Fleet Chief" "Introduce yourself"
 ```
 
 Settings are optional and go in `~/.agents/agentboard/config.json`; the fields are
