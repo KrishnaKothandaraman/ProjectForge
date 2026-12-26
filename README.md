@@ -191,3 +191,60 @@ systemctl --user enable --now agentlens
 ```
 
 Then open http://localhost:7717. Run the tests with `modules/agentlens/cover.sh`.
+
+## NorthStar
+
+NorthStar is a personal finance dashboard that runs only on this machine. Its API lives
+here, in Python with Flask; the web app is in
+[ProjectForce-UI-Monorepo](https://github.com/KrishnaKothandaraman/ProjectForce-UI-Monorepo).
+
+```bash
+bazel run //cmd/northstar              # your data
+bazel run //cmd/northstar -- --sample  # invented data, in ~/.agents/northstar-sample
+```
+
+It listens on 127.0.0.1:7720 only (`--port` names another port) and refuses requests that
+other websites make through your browser. There is no login, so do not expose it to a
+network. Then start the web app.
+
+### Data
+
+Your data is private and stays out of this public repository. It belongs in
+`~/.agents/northstar`; set `NORTHSTAR_DATA_DIR` to keep it somewhere else.
+
+```bash
+mkdir -p -m 700 ~/.agents/northstar
+```
+
+| File | Contents |
+|---|---|
+| `financialData.json` | Required. Planning settings, asset types, profiles, holdings and their dated values |
+| `cashflowData.json` | Required. Categories, income, expenses, savings and monthly investments |
+| `mfapiHoldings.json` | Optional. Indian mutual funds whose prices `sync_mfapi_holdings` fetches |
+
+The exact fields are in `modules/northstar/backend/models/models.py`; unknown fields are
+refused. The files in `~/.agents/northstar-sample` are a complete example. NorthStar
+changes the files when you edit something in the web app, so keep a backup. It also
+saves the order of categories and holdings there. Only you can read the files it writes.
+
+NorthStar asks api.frankfurter.dev for exchange rates, and `sync_mfapi_holdings` asks
+api.mfapi.in for fund prices. They receive currencies, fund codes and dates, but no
+amounts.
+
+### Import from spreadsheets
+
+`import_cashflow` reads every `.xlsx` file below a directory. It uses the sheets that have
+the headers Date, Amount, Description, Category in row 4, in columns B to E for expenses
+and again in G to J for income. It **replaces** `cashflowData.json`. The second and
+third commands add the IDs and currencies (GBP) that the server needs; they also need
+`financialData.json`.
+
+```bash
+bazel run //modules/northstar:import_cashflow -- --data-dir /path/to/spreadsheets
+bazel run //modules/northstar:backfill_cashflow_entry_ids
+bazel run //modules/northstar:backfill_record_currencies
+```
+
+`audit_cashflow_dates` lists dates that do not fit the month in a spreadsheet's name.
+
+Run the tests with `bazel test //modules/northstar:all`.
