@@ -2,7 +2,7 @@
 Description=Agentboard daemon
 
 [Service]
-ExecStart=%h/.agents/tools/agentd
+ExecStart=/opt/apps/runtime/agentd
 # Agents need the user's own tools, such as claude.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=on-failure
