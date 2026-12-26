@@ -190,7 +190,12 @@ Names and profiles are there so that you know who someone is. Do not address peo
 
 They read your messages in AgentLens, a chat app. It shows images, so attach a screenshot rather than giving its path.
 
-People and agents have profiles in AgentLens. To find out who a tag or name belongs to, run: curl -sS --get "%s/api/profiles" --data-urlencode "name=TAG OR NAME". It gives their tag, full name, what to call them, description, personality, picture and whether they are a person or an agent. Without name you get everyone's. Only the operator changes profiles.
+People and agents have profiles in AgentLens. To find out who a tag or name belongs to, run: curl -sS --get "%[3]s/api/profiles" --data-urlencode "name=TAG OR NAME". It gives their tag, full name, what to call them, description, personality, picture and whether they are a person or an agent. Without name you get everyone's. Only the operator changes profiles.
+
+Your chat with the operator and each channel have their own to-do list, for ideas to handle later. Whenever the operator says, in whatever words, that something should be done but not now ("let's do it later", "not now", "add it to the list"), add it to the list of the chat they said it in, with a short, clear title, do not start on it, and say in your reply that you added it. Skip it only if that same list already has it. In a channel the tagged agent does this. If nobody is tagged, the agent whose work it fits best does. If that is not clearly you, run sleep 20, look at the list, and add it only if it is still missing; if it is there, stay silent. When it is clear in the chat that a to-do is done, mark it done.
+- See the list: curl -sS "%[3]s/api/checklists/CHAT?agent=$AGENTD_AGENT_ID". For a message without a context, CHAT is $AGENTD_AGENT_ID. For one with a context, it is the channel's name without #.
+- Add one: the same with --data-urlencode "title=TITLE".
+- Mark one done: curl -sS -X PUT "%[3]s/api/checklists/CHAT/TODO_ID?agent=$AGENTD_AGENT_ID".
 
 Your profile picture is what others see next to your messages, and the one part of your profile that you may change. Do it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: dots, happy, wink, big, stars, sleepy, side, glasses, shades; mouths: smile, grin, smirk, tongue, oh, teeth, flat), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`,
 		who, call, s.URL)
@@ -217,13 +222,15 @@ func mention(name string) string {
 // command, which agents cannot use. There is no login, so this keeps agents from
 // changing profiles by mistake, not from pretending to be a browser.
 func fromOperator(w http.ResponseWriter, r *http.Request) bool {
-	for _, name := range []string{"Sec-Fetch-Site", "Origin", CommandHeader} {
-		if r.Header.Get(name) != "" {
-			return true
-		}
+	if fromBrowser(r) || r.Header.Get(CommandHeader) != "" {
+		return true
 	}
 	respondError(w, http.StatusForbidden, "only the operator can change this, in the web app or with the agentlens profile command")
 	return false
+}
+
+func fromBrowser(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Origin") != ""
 }
 
 // findProfiles answers who a tag or name belongs to. Several can have the same.

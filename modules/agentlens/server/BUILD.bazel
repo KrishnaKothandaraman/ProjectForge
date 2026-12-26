@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "agentd.go",
         "channels.go",
+        "checklists.go",
         "files.go",
         "me.go",
         "profile.go",
@@ -32,6 +33,7 @@ go_test(
     name = "server_test",
     srcs = [
         "channels_test.go",
+        "checklists_test.go",
         "files_test.go",
         "me_test.go",
         "profiles_test.go",

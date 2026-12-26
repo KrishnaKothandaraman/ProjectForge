@@ -4,6 +4,7 @@ go_library(
     name = "store",
     srcs = [
         "channels.go",
+        "checklists.go",
         "files.go",
         "profiles.go",
         "reading.go",
@@ -20,6 +21,7 @@ go_test(
     name = "store_test",
     srcs = [
         "channels_test.go",
+        "checklists_test.go",
         "files_test.go",
         "profiles_test.go",
         "reading_test.go",
