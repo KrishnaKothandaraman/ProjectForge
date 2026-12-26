@@ -22,6 +22,8 @@ const (
 	metaConversation = "agentlens_conversation"
 	metaMessage      = "agentlens_message"
 	metaThread       = "agentlens_thread"
+
+	metaRun = "agentd_run" // Set by agentd: the run of a scheduled task.
 )
 
 const clientName = "agentlens"
@@ -77,8 +79,16 @@ func (s *Server) follow(ctx context.Context) error {
 	if err != nil && status.Code(err) != codes.Unimplemented { // agentd may be older.
 		return err
 	}
+	schedules, err := s.tasks.ListSchedules(ctx, &pb.ListSchedulesRequest{})
+	if err != nil && status.Code(err) != codes.Unimplemented {
+		return err
+	}
 	s.mu.Lock()
 	s.limits = toLimits(limits.GetLimits())
+	s.schedules = []Schedule{}
+	for _, task := range schedules.GetSchedules() {
+		s.schedules = append(s.schedules, toSchedule(task))
+	}
 	s.mu.Unlock()
 	s.setAgents(list.Agents)
 	s.setConnected(true)
@@ -195,6 +205,10 @@ func (s *Server) applyMessage(ctx context.Context, agentd string, e *pb.Event) e
 			})
 		}
 		sender := m.Sender.GetAgentId()
+		if conversation == "" && metadata[metaRun].GetStringValue() != "" {
+			// The result of a scheduled task goes to the operator's chat.
+			conversation = sender
+		}
 		if conversation == "" && sender != "" && strings.HasPrefix(m.Context, "#") {
 			// An agent may write to a channel without being asked. It names
 			// the channel in the context.
@@ -278,7 +292,7 @@ func (s *Server) setConnected(connected bool) {
 	defer s.mu.Unlock()
 	if s.connected != connected {
 		s.connected = connected
-		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps, Limits: s.limits})
+		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps, Limits: s.limits, Schedules: s.schedules})
 	}
 }
 
@@ -316,6 +330,18 @@ func (s *Server) applyLive(e *pb.Event) {
 	case *pb.Event_AccountLimitsChanged:
 		s.limits = toLimits(k.AccountLimitsChanged)
 		s.publish(update{Type: "limits", Limits: s.limits})
+	case *pb.Event_ScheduleChanged:
+		changed := toSchedule(k.ScheduleChanged)
+		i := slices.IndexFunc(s.schedules, func(have Schedule) bool { return have.ID == changed.ID })
+		if i < 0 {
+			s.schedules = append(s.schedules, changed)
+		} else {
+			s.schedules[i] = changed
+		}
+		s.publish(update{Type: "schedules", Schedules: s.schedules})
+	case *pb.Event_ScheduleDeletedId:
+		s.schedules = slices.DeleteFunc(s.schedules, func(have Schedule) bool { return have.ID == k.ScheduleDeletedId })
+		s.publish(update{Type: "schedules", Schedules: s.schedules})
 	case *pb.Event_SessionUpdate:
 		s.addStep(k.SessionUpdate)
 	}

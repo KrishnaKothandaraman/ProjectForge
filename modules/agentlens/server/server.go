@@ -63,14 +63,16 @@ type Limit struct {
 
 // update is pushed to browsers. Only the fields of its type are set.
 type update struct {
-	Type      string            `json:"type"` // state, message, agents, channels, steps, limits, unread or me
+	Type      string            `json:"type"` // state, message, agents, channels, steps, limits, schedules, unread or me
 	Connected bool              `json:"connected"`
 	Agents    []Agent           `json:"agents,omitempty"`
 	Steps     map[string][]Step `json:"steps,omitempty"`
 	Message   *store.Message    `json:"message,omitempty"`
 	// Empty means unknown, nil that this update is not about them.
 	Limits []Limit `json:"limits,omitzero"`
-	Me     *Me     `json:"me,omitempty"`
+	// Schedules are all scheduled tasks, also when only one has changed.
+	Schedules []Schedule `json:"schedules,omitzero"`
+	Me        *Me        `json:"me,omitempty"`
 	// Chats are the conversations between agents. Only a browser's first
 	// update has them; later ones appear with their first message.
 	Chats []string `json:"chats,omitempty"`
@@ -94,6 +96,7 @@ const (
 type Server struct {
 	store    *store.Store
 	agents   pb.AgentServiceClient
+	tasks    pb.ScheduleServiceClient
 	static   fs.FS
 	todos    todos.Home
 	user     string        // Their name, or empty.
@@ -108,15 +111,16 @@ type Server struct {
 	known     []Agent
 	steps     map[string][]Step
 	limits    []Limit        // never nil
+	schedules []Schedule     // never nil
 	unread    map[string]int // as last published
 }
 
 // New creates a server. ctx ends open browser streams.
-func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, static fs.FS, home todos.Home, user string) *Server {
+func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, tasks pb.ScheduleServiceClient, static fs.FS, home todos.Home, user string) *Server {
 	return &Server{
-		store: st, agents: agents, static: static, todos: home, user: user, shutdown: ctx, retry: time.Second,
+		store: st, agents: agents, tasks: tasks, static: static, todos: home, user: user, shutdown: ctx, retry: time.Second,
 		outbox: make(chan struct{}, 1), clients: map[chan []byte]bool{}, steps: map[string][]Step{},
-		limits: []Limit{},
+		limits: []Limit{}, schedules: []Schedule{},
 	}
 }
 
@@ -138,6 +142,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/agents/{id}/picture", s.putPicture)
 	mux.HandleFunc("GET /api/me/picture", s.myPicture)
 	mux.HandleFunc("PUT /api/me/picture", s.putMyPicture)
+	mux.HandleFunc("GET /api/schedules/preview", s.previewSchedule)
+	mux.HandleFunc("POST /api/schedules", s.createSchedule)
+	mux.HandleFunc("PATCH /api/schedules/{id}", s.updateSchedule)
+	mux.HandleFunc("DELETE /api/schedules/{id}", s.deleteSchedule)
+	mux.HandleFunc("POST /api/schedules/{id}/run", s.runSchedule)
+	mux.HandleFunc("GET /api/schedules/{id}/runs", s.listRuns)
+	mux.HandleFunc("POST /api/schedules/{id}/runs/{run}/resume", s.resumeRun)
 	mux.HandleFunc("GET /", s.app)
 	return localOnly(http.NewCrossOriginProtection().Handler(mux))
 }
@@ -302,7 +313,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	unread, unreadErr := s.store.Unread(r.Context())
 	me, meErr := s.me(r.Context())
 	first, _ := json.Marshal(update{
-		Type: "state", Connected: s.connected, Agents: s.known, Steps: s.steps, Limits: s.limits,
+		Type: "state", Connected: s.connected, Agents: s.known, Steps: s.steps, Limits: s.limits, Schedules: s.schedules,
 		Chats: chats, Channels: channels, UnreadThreads: threads, Unread: unread, Me: me,
 	})
 	s.clients[queue] = true

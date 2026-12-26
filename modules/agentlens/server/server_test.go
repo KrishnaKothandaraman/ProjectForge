@@ -180,6 +180,7 @@ func (f *fakeAgentd) update(u *pb.SessionUpdate) {
 type env struct {
 	t      *testing.T
 	agentd *fakeAgentd
+	tasks  *fakeSchedules
 	store  *store.Store
 	server *Server
 	todos  todos.Home
@@ -194,7 +195,7 @@ func start(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, agentd: newFakeAgentd(), store: st, todos: todos.At(filepath.Join(t.TempDir(), "todos"))}
+	e := &env{t: t, agentd: newFakeAgentd(), tasks: &fakeSchedules{}, store: st, todos: todos.At(filepath.Join(t.TempDir(), "todos"))}
 	var mu sync.Mutex
 	var listener *bufconn.Listener
 	e.listen = func() {
@@ -203,6 +204,7 @@ func start(t *testing.T) *env {
 		listener = bufconn.Listen(1 << 20)
 		e.grpc = grpc.NewServer()
 		pb.RegisterAgentServiceServer(e.grpc, e.agentd)
+		pb.RegisterScheduleServiceServer(e.grpc, e.tasks)
 		go e.grpc.Serve(listener)
 	}
 	e.listen()
@@ -216,7 +218,7 @@ func start(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.server = New(ctx, st, pb.NewAgentServiceClient(conn), fstest.MapFS{"index.html": {Data: []byte("the app")}}, e.todos, "sam")
+	e.server = New(ctx, st, pb.NewAgentServiceClient(conn), pb.NewScheduleServiceClient(conn), fstest.MapFS{"index.html": {Data: []byte("the app")}}, e.todos, "sam")
 	e.server.retry = 20 * time.Millisecond
 	done := make(chan struct{})
 	go func() { e.server.Run(ctx); close(done) }()

@@ -118,6 +118,11 @@ kept in AgentLens's database.
 Only you can rename an agent: `agentctl rename "Old Name" "New Name"`. It keeps
 everything else. Whoever still writes to the old name is told the new one.
 
+Agents can have scheduled tasks: a message agentd sends at set times. Create them in
+the agent's panel or with `agentctl schedule create`; agents can do so for themselves
+and the agents below them. Tasks missed while the computer was off or asleep run
+later, unless you choose to skip them.
+
 Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
 Agents cannot give the agents they create more than that default. Only you can change
 a budget, in AgentLens at any time or with `agentctl resume --budget`

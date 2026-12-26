@@ -9,6 +9,7 @@ go_library(
         "me.go",
         "profile.go",
         "reading.go",
+        "schedules.go",
         "server.go",
         "threads.go",
     ],
@@ -21,6 +22,7 @@ go_library(
         "@org_golang_google_grpc//codes:go_default_library",
         "@org_golang_google_grpc//status:go_default_library",
         "@org_golang_google_protobuf//types/known/structpb:go_default_library",
+        "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
     ],
 )
 
@@ -31,6 +33,7 @@ go_test(
         "files_test.go",
         "me_test.go",
         "reading_test.go",
+        "schedules_test.go",
         "server_test.go",
     ],
     embed = [":server"],
@@ -43,6 +46,8 @@ go_test(
         "@org_golang_google_grpc//credentials/insecure:go_default_library",
         "@org_golang_google_grpc//status:go_default_library",
         "@org_golang_google_grpc//test/bufconn:go_default_library",
+        "@org_golang_google_protobuf//encoding/protojson:go_default_library",
+        "@org_golang_google_protobuf//proto:go_default_library",
         "@org_golang_google_protobuf//types/known/structpb:go_default_library",
         "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
     ],

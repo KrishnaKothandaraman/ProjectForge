@@ -72,7 +72,7 @@ func run(ctx context.Context, port int, socket, database, app, agendas, name str
 	}
 	defer conn.Close()
 
-	s := server.New(ctx, st, pb.NewAgentServiceClient(conn), os.DirFS(app), todos.At(agendas), name)
+	s := server.New(ctx, st, pb.NewAgentServiceClient(conn), pb.NewScheduleServiceClient(conn), os.DirFS(app), todos.At(agendas), name)
 	var tasks sync.WaitGroup
 	tasks.Go(func() { s.Run(ctx) })
 	web := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
