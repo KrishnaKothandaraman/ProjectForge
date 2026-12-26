@@ -56,7 +56,7 @@ reset() {
 }
 
 # fitting makes the old version one that every new part works with.
-fitting() { printf 'agentd=1\nagentlens=1\nagentlens_needs_agentd=1\nweb_needs_agentlens=1\n' >$run/versions; }
+fitting() { cp "$here/versions" $run/; }
 
 installed() {
 	for name in agentd agentctl agentlens agentlens-web/index.html; do
@@ -144,7 +144,7 @@ reset; expect 1 "$all" "$both" "agentlens does not run"
 unset CRASH
 
 # Mistakes.
-reset; fitting; sed -i 's/=1/=9/' $run/versions; expect 1 "" "" "older agentd"
+reset; fitting; sed -i 's/=[0-9]*$/=9/' $run/versions; expect 1 "" "" "older agentd"
 sed 's/^agentlens=.*/agentlens=0/' "$here/versions" >"$new/versions"; rm $run/versions; expect 1 "" "" "do not fit together either"
 reset; rm "$new/web/index.html"; expect 1 "" "" "no index.html"
 reset; rm "$new/agentctl"; expect 1 "" "" "no agentctl"

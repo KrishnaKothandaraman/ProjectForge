@@ -24,7 +24,11 @@ import (
 const (
 	maxPictureSize = 2 << 20
 	maxPersonality = 10_000 // characters
-	chiefPicture   = "commander-eagle"
+	chiefPicture   = "chief"
+
+	// The built-in pictures are faces named EYES-MOUTH, in every combination.
+	pictureEyes   = "dots, happy, wink, big, stars, sleepy, side, glasses, shades"
+	pictureMouths = "smile, grin, smirk, tongue, oh, teeth, flat"
 )
 
 //go:embed pictures/*.png
@@ -107,8 +111,8 @@ func (d *Daemon) newPicture(req *pb.SetPictureRequest) (*pb.Picture, error) {
 	if req.GetData() == nil {
 		p := d.builtIn[strings.ToLower(strings.TrimSpace(req.GetName()))]
 		if p == nil {
-			return nil, status.Errorf(codes.InvalidArgument, "no picture named %q; choose one of %s, or send an image file",
-				req.GetName(), strings.Join(d.pictureNames(), ", "))
+			return nil, status.Errorf(codes.InvalidArgument, "no picture named %q; choose EYES-MOUTH, such as shades-grin, or send an image file. Eyes: %s. Mouths: %s",
+				req.GetName(), pictureEyes, pictureMouths)
 		}
 		return p, nil
 	}
@@ -182,6 +186,13 @@ func (d *Daemon) UpdateAgent(ctx context.Context, req *pb.UpdateAgentRequest) (*
 		changed = changed || *req.BudgetUsd != agent.Config.GetBudgetUsd()
 		agent.Config.BudgetUsd = req.BudgetUsd
 	}
+	if req.ResetSpent {
+		if err := d.operatorOnly(ctx); err != nil {
+			return nil, err
+		}
+		changed = changed || spent(agent) > 0
+		agent.CostUsdAtReset = agent.Usage.GetCostUsd()
+	}
 	if !changed {
 		return &pb.UpdateAgentResponse{Agent: agent}, nil
 	}
@@ -196,17 +207,23 @@ func (d *Daemon) UpdateAgent(ctx context.Context, req *pb.UpdateAgentRequest) (*
 	return &pb.UpdateAgentResponse{Agent: agent}, nil
 }
 
+// spent is the cost that counts against an agent's budget.
+func spent(agent *pb.Agent) float64 { return agent.Usage.GetCostUsd() - agent.CostUsdAtReset }
+
+// costLimit is the total cost at which an agent's budget is spent.
+func costLimit(agent *pb.Agent) float64 { return agent.CostUsdAtReset + agent.Config.GetBudgetUsd() }
+
 // applyBudget saves an agent, and stops or resumes it as its budget demands. A
 // running turn goes on; its end checks the budget again.
 func (d *Daemon) applyBudget(tx *txn, agent *pb.Agent) error {
-	spent := agent.Usage.GetCostUsd() >= agent.Config.GetBudgetUsd()
+	exhausted := agent.Usage.GetCostUsd() >= costLimit(agent)
 	switch agent.State {
 	case pb.AgentState_AGENT_STATE_IDLE, pb.AgentState_AGENT_STATE_FAILED:
-		if spent {
+		if exhausted {
 			return d.stopForBudget(tx, agent)
 		}
 	case pb.AgentState_AGENT_STATE_STOPPED:
-		if !spent && agent.StateReason == budgetReason {
+		if !exhausted && agent.StateReason == budgetReason {
 			agent.State, agent.StateReason = pb.AgentState_AGENT_STATE_IDLE, ""
 		}
 	}
@@ -224,7 +241,7 @@ func (d *Daemon) stopForBudget(tx *txn, agent *pb.Agent) error {
 func (d *Daemon) operatorOnly(ctx context.Context) error {
 	caller, err := d.caller(ctx)
 	if err == nil && caller != nil {
-		err = status.Error(codes.PermissionDenied, "only the operator can change a budget or context window")
+		err = status.Error(codes.PermissionDenied, "only the operator can change or reset a budget, or change a context window")
 	}
 	return err
 }

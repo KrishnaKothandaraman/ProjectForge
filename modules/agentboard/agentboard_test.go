@@ -3,6 +3,7 @@ package agentboard_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -47,6 +49,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	os.Setenv("FAKECLAUDE_DIR", dir)
 	os.Unsetenv("AGENTD_AGENT_ID")
+	os.Setenv("AGENTD_SOCKET", "/does/not/exist") // Never the agentd in use here.
 	// Race-enabled children would otherwise each sleep a second on exit.
 	os.Setenv("GORACE", "atexit_sleep_ms=0")
 	code := m.Run()
@@ -720,6 +723,106 @@ func TestRaiseBudgetDuringTurn(t *testing.T) {
 	}
 }
 
+func TestResetBudget(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	stopped, idle := pb.AgentState_AGENT_STATE_STOPPED, pb.AgentState_AGENT_STATE_IDLE
+	reset := func(ctx context.Context, a *pb.Agent, want codes.Code) *pb.Agent {
+		t.Helper()
+		resp, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, ResetSpent: true})
+		e.code(err, want)
+		return resp.GetAgent()
+	}
+	say := func(a *pb.Agent, prompt, want string) {
+		t.Helper()
+		if said, _, err := e.prompt(a, prompt); err != nil || said != want {
+			t.Errorf("said %q, %v; want %q", said, err, want)
+		}
+	}
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	say(lead, "!cost 0.8\n!say one", "one")
+	before := e.untilState(lead, idle)
+	reset(e.as(e.chief), lead, codes.PermissionDenied)
+	reset(e.as(lead), lead, codes.PermissionDenied)
+	if got := e.get(lead); got.CostUsdAtReset != 0 {
+		t.Errorf("an agent reset it: %v", got)
+	}
+
+	// The total stays, and the idle process with its old limit is replaced.
+	got := reset(e.ctx, lead, codes.OK)
+	if total := before.Usage.CostUsd; got.CostUsdAtReset != total || got.Usage.CostUsd != total || got.Config.GetBudgetUsd() != 1 {
+		t.Errorf("reset: %v", got)
+	}
+	say(lead, "!cost 0.8\n!say two", "two")
+	e.untilState(lead, idle)
+
+	// It survives a restart: the total is past the budget, the new spending is not.
+	e.stop()
+	e.serve()
+	say(lead, "!say three", "three")
+	e.untilState(lead, idle)
+
+	// Spending the budget again stops the agent; a reset lets it go on.
+	e.send("!cost 0.8", lead)
+	if got := e.untilState(lead, stopped); got.StateReason != "budget" {
+		t.Errorf("stopped: %v", got)
+	}
+	_, err := e.sessions.ResumeSession(e.ctx, &pb.ResumeSessionRequest{SessionId: lead.CurrentSessionId})
+	e.code(err, codes.FailedPrecondition)
+	if got := reset(e.ctx, lead, codes.OK); got.State != idle || got.StateReason != "" {
+		t.Errorf("reset after the budget: %v", got)
+	}
+	say(lead, "!say four", "four")
+
+	// An agent stopped for another reason stays stopped.
+	e.untilState(lead, idle)
+	_, err = e.agents.StopAgent(e.ctx, &pb.StopAgentRequest{AgentId: lead.Id})
+	e.check(err)
+	if got := reset(e.ctx, lead, codes.OK); got.State != stopped {
+		t.Errorf("resumed an agent stopped on request: %v", got)
+	}
+}
+
+// The process ends the turn at its old limit, though the agent may go on.
+func TestResetBudgetDuringTurn(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	if _, _, err := e.prompt(lead, "!cost 0.6"); err != nil {
+		t.Fatal(err)
+	}
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	started := filepath.Join(e.dir, "started")
+	e.send("!sh touch "+started+"; sleep 0.3\n!cost 0.6\n!say never reached", lead)
+	e.until("the turn", func() bool { _, err := os.Stat(started); return err == nil })
+	resp, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id, ResetSpent: true})
+	e.check(err)
+	if got := resp.Agent.State; got != pb.AgentState_AGENT_STATE_RUNNING {
+		t.Errorf("a turn was interrupted: %v", got)
+	}
+	e.untilMessage("carry on where you left off")
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if said, _, err := e.prompt(lead, "!say works"); err != nil || said != "works" {
+		t.Errorf("said %q, %v", said, err)
+	}
+}
+
+// A new process must stop a turn at what is left, not at the whole budget.
+func TestBudgetAfterRestart(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	_, _, err := e.prompt(lead, "!cost 0.8")
+	e.check(err)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	e.stop()
+	e.serve()
+	if said, _, _ := e.prompt(lead, "!cost 0.3\n!say past the budget"); said != "" {
+		t.Errorf("said %q", said)
+	}
+	e.untilState(lead, pb.AgentState_AGENT_STATE_STOPPED)
+}
+
 func TestResumeWithBudget(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -1091,20 +1194,20 @@ func TestPersonality(t *testing.T) {
 func TestPictures(t *testing.T) {
 	t.Parallel()
 	e := start(t)
-	if name := e.get(e.chief).Picture.GetName(); name != "commander-eagle" {
+	if name := e.get(e.chief).Picture.GetName(); name != "chief" {
 		t.Errorf("chief has %q", name)
 	}
 	seen := map[string]bool{}
 	var lead, other *pb.Agent
-	for i := range 24 {
+	for i := range 63 {
 		lead, other = e.spawn(e.ctx, fmt.Sprint("Agent ", i), nil), lead
 		seen[lead.Picture.GetName()] = true
 		if _, err := os.Stat(lead.Picture.GetPath()); err != nil {
 			t.Error(err)
 		}
 	}
-	if len(seen) != 24 || seen["commander-eagle"] {
-		t.Errorf("24 agents have %d pictures: %v", len(seen), seen)
+	if len(seen) != 63 || seen["chief"] {
+		t.Errorf("63 agents have %d pictures: %v", len(seen), seen)
 	}
 
 	set := func(ctx context.Context, a *pb.Agent, req *pb.SetPictureRequest, want codes.Code) *pb.Picture {
@@ -1124,32 +1227,74 @@ func TestPictures(t *testing.T) {
 	if data, err := os.ReadFile(gif.Path); err != nil || string(data) != "GIF89a first" || gif.Type != "image/gif" || gif.Name != "" {
 		t.Errorf("own picture = %v, %q, %v", gif, data, err)
 	}
-	fox := set(e.as(e.chief), lead, named("Fox"), codes.OK)
+	face := set(e.as(e.chief), lead, named("Shades-Grin"), codes.OK)
 	if _, err := os.Stat(gif.Path); !os.IsNotExist(err) {
 		t.Error("the replaced picture is still there:", err)
 	}
 	set(e.ctx, lead, image("\x89PNG\r\n\x1a\n"), codes.OK)
-	if _, err := os.Stat(fox.Path); err != nil {
+	if _, err := os.Stat(face.Path); err != nil {
 		t.Error("a built-in picture was removed:", err)
 	}
 	set(e.ctx, lead, image("<svg xmlns='http://www.w3.org/2000/svg'/>"), codes.InvalidArgument)
 	set(e.ctx, lead, image("GIF89a"+strings.Repeat("x", 2<<20)), codes.InvalidArgument)
 	set(e.ctx, lead, named("dragon"), codes.InvalidArgument)
 	set(e.ctx, lead, &pb.SetPictureRequest{}, codes.InvalidArgument)
-	set(e.as(lead), other, named("fox"), codes.PermissionDenied)
+	set(e.as(lead), other, named("shades-grin"), codes.PermissionDenied)
 
-	// Agents from before there were pictures get one.
+	for _, eyes := range []string{"dots", "happy", "wink", "big", "stars", "sleepy", "side", "glasses", "shades"} {
+		for _, mouth := range []string{"smile", "grin", "smirk", "tongue", "oh", "teeth", "flat"} {
+			if !seen[eyes+"-"+mouth] {
+				t.Errorf("no agent got %s-%s", eyes, mouth)
+			}
+		}
+	}
+
+	// Agents from before there were pictures get one, and so do those whose built-in
+	// picture no longer exists. The others keep theirs.
+	first, err := e.agents.ListAgents(e.ctx, &pb.ListAgentsRequest{})
+	e.check(err)
 	e.stop()
 	st, err := store.Open(e.database())
 	e.check(err)
 	old, err := st.Agent(e.ctx, other.Id)
 	e.check(err)
 	old.Picture = nil
-	e.check(st.Tx(e.ctx, func(q *store.Queries) error { return q.PutAgent(e.ctx, old) }))
+	gone := map[string]bool{other.Id: true, e.chief.Id: true}
+	chief, err := st.Agent(e.ctx, e.chief.Id)
+	e.check(err)
+	chief.Picture = &pb.Picture{Id: "p_commander-eagle_0", Name: "commander-eagle", Type: "image/png", Path: "/gone.png"}
+	e.check(st.Tx(e.ctx, func(q *store.Queries) error {
+		for _, a := range first.Agents[1:4] {
+			if a.Id == other.Id || a.Id == lead.Id {
+				continue
+			}
+			gone[a.Id] = true
+			a.Picture = &pb.Picture{Id: "p_fox_0", Name: "fox", Type: "image/png", Path: "/gone.png"}
+			if err := q.PutAgent(e.ctx, a); err != nil {
+				return err
+			}
+		}
+		return errors.Join(q.PutAgent(e.ctx, old), q.PutAgent(e.ctx, chief))
+	}))
 	e.check(st.Close())
 	e.serve()
-	if e.get(other).Picture.GetName() == "" || e.get(lead).Picture.GetName() != "" {
-		t.Errorf("after a restart: %v, %v", e.get(other).Picture, e.get(lead).Picture)
+	now := map[string]bool{}
+	for _, a := range first.Agents {
+		p := e.get(a).Picture
+		if _, err := os.Stat(p.GetPath()); err != nil {
+			t.Errorf("%s: %v", a.Name, err)
+		}
+		if gone[a.Id] {
+			if p.Name == "" || (p.Name == "chief") != (a.Id == e.chief.Id) || now[p.Name] {
+				t.Errorf("%s got %v", a.Name, p)
+			}
+			now[p.Name] = true
+		} else if !proto.Equal(p, a.Picture) {
+			t.Errorf("%s had %v and has %v", a.Name, a.Picture, p)
+		}
+	}
+	if len(gone) < 4 || e.get(lead).Picture.GetName() != "" {
+		t.Errorf("%d replaced; own picture %v", len(gone), e.get(lead).Picture)
 	}
 }
 
@@ -1345,15 +1490,15 @@ func TestAgentctl(t *testing.T) {
 	id := strings.Fields(run("Sent m_", "send", "--to", "Fleet Chief,@Project X Helper", "--context", "#x", "-"))[1]
 	run("from stdin", "show", id)
 	run("Sent m_", "reply", id, "answer")
-	run("changed the picture of Project X Lead", "picture", "--agent", "Project X Lead", "fox")
+	run("changed the picture of Project X Lead", "picture", "--agent", "Project X Lead", "shades-grin")
 	gif := filepath.Join(t.TempDir(), "me.gif")
 	e.check(os.WriteFile(gif, []byte("GIF89a"), 0o600))
 	run("changed the picture of Project X Lead", "picture", "--file", gif, "--agent", "Project X Lead")
-	fail(1, "choose one of bear, cat", "picture", "--agent", "Project X Lead", "dragon")
+	fail(1, "Eyes: dots, happy", "picture", "--agent", "Project X Lead", "dragon")
 	fail(1, "not an image file", "picture", "--agent", "Project X Lead", "--file", filepath.Dir(gif))
 	fail(1, "no such file", "picture", "--agent", "Project X Lead", "--file", gif+"x")
-	fail(1, "no agent", "picture", "--agent", "nobody", "fox")
-	fail(2, "", "picture", "fox", "--file", gif)
+	fail(1, "no agent", "picture", "--agent", "nobody", "shades-grin")
+	fail(2, "", "picture", "shades-grin", "--file", gif)
 	e.check(os.Truncate(gif, 2<<20+1))
 	fail(1, "larger than 2 MB", "picture", "--agent", "Project X Lead", "--file", gif)
 	file := filepath.Join(t.TempDir(), "shot.png")
@@ -1369,6 +1514,7 @@ func TestAgentctl(t *testing.T) {
 	run("", "cancel", "Fleet Chief")
 	run("Stopped 2 agent(s)", "stop", "Project X Lead", "--grace", "1s")
 	run("Resumed", "resume", "--budget", "9", "--context-window", "250000", "Project X Lead")
+	run("whole budget of $9.00 again", "reset-budget", "Project X Lead")
 	run("Deleted 2 agent(s)", "delete", "Project X Lead")
 
 	fail(2, "Usage")
@@ -1384,10 +1530,10 @@ func TestAgentctl(t *testing.T) {
 	fail(1, "no message", "show", "nope")
 	fail(1, "text is required", "prompt", "Fleet Chief", " ")
 	fail(1, "cannot be deleted", "delete", "Fleet Chief")
-	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"delete"}, {"spawn", "x"}} {
+	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"reset-budget"}, {"delete"}, {"spawn", "x"}} {
 		fail(2, "expected", args...)
 	}
-	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"delete", "Nobody"}} {
+	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"reset-budget", "Nobody"}, {"delete", "Nobody"}} {
 		fail(1, "no agent named", args...)
 	}
 	t.Setenv("AGENTD_SOCKET", "/does/not/exist")

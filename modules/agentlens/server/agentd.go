@@ -251,7 +251,7 @@ func toAgent(a *pb.Agent) Agent {
 	return Agent{
 		ID: a.Id, Name: a.Name, Description: a.Description, ParentID: a.ParentId,
 		State: states[a.State], StateReason: a.StateReason,
-		CostUSD: a.Usage.GetCostUsd(), BudgetUSD: a.Config.GetBudgetUsd(),
+		CostUSD: a.Usage.GetCostUsd(), SpentUSD: a.Usage.GetCostUsd() - a.CostUsdAtReset, BudgetUSD: a.Config.GetBudgetUsd(),
 		Deleted:     a.DeleteTime != nil,
 		Personality: a.Personality, Picture: pictureURL(a), picture: a.Picture,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,

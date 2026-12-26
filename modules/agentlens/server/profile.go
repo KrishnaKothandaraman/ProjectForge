@@ -102,12 +102,13 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Personality *string  `json:"personality"`
 		BudgetUSD   *float64 `json:"budgetUsd"`
+		ResetSpent  bool     `json:"resetSpent"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body); err != nil || body.Personality == nil && body.BudgetUSD == nil {
-		respondError(w, http.StatusBadRequest, "send JSON with a personality or a budgetUsd in dollars")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body); err != nil || body.Personality == nil && body.BudgetUSD == nil && !body.ResetSpent {
+		respondError(w, http.StatusBadRequest, "send JSON with a personality, a budgetUsd in dollars or resetSpent")
 		return
 	}
-	resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Personality: body.Personality, BudgetUsd: body.BudgetUSD})
+	resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Personality: body.Personality, BudgetUsd: body.BudgetUSD, ResetSpent: body.ResetSpent})
 	respondAgent(w, resp.GetAgent(), err)
 }
 

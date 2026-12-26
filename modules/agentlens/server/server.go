@@ -31,7 +31,8 @@ type Agent struct {
 	ParentID    string  `json:"parentId"`
 	State       string  `json:"state"`
 	StateReason string  `json:"stateReason"`
-	CostUSD     float64 `json:"costUsd"`
+	CostUSD     float64 `json:"costUsd"`  // In total.
+	SpentUSD    float64 `json:"spentUsd"` // Since the last reset; counts against the budget.
 	BudgetUSD   float64 `json:"budgetUsd"`
 	Deleted     bool    `json:"deleted"`
 	Personality string  `json:"personality"`

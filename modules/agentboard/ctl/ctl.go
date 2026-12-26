@@ -40,6 +40,7 @@ Usage:
   agentctl cancel AGENT            Interrupt the current turn
   agentctl stop [--grace DURATION] AGENT
   agentctl resume [--budget USD] [--context-window TOKENS] AGENT
+  agentctl reset-budget AGENT      Count its spending from $0 again; operator only
   agentctl delete AGENT
   agentctl picture [--agent AGENT] NAME|--file PATH
                                    Change your picture, or another agent's
@@ -51,8 +52,8 @@ hard tasks. fable needs the human operator's explicit request or approval.
 AGENT is a name or an ID. A TEXT of "-" is read from standard input.
 --file attaches a copy of a file; repeat it for more. A message can have 10 files
 of up to 25 MB each.
-A picture is a built-in animal, such as fox, or a PNG, JPEG, GIF or WebP file of
-up to 2 MB.
+A picture is a built-in face, such as shades-grin or wink-tongue, or a PNG, JPEG,
+GIF or WebP file of up to 2 MB.
 The socket is $AGENTD_SOCKET, or the default one for this user.
 `
 
@@ -72,7 +73,7 @@ var commands = map[string]command{
 	"list": (*client).list, "spawn": (*client).spawn, "send": (*client).send, "reply": (*client).reply,
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
-	"picture": (*client).picture,
+	"picture": (*client).picture, "reset-budget": (*client).resetBudget,
 }
 
 // Run executes one command and returns the process exit code.
@@ -462,6 +463,20 @@ func (c *client) resume(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Fprintf(c.out, "Resumed %q\n", a.Name)
+	return nil
+}
+
+func (c *client) resetBudget(ctx context.Context, args []string) error {
+	a, err := c.one(ctx, newFlags("reset-budget"), args)
+	if err != nil {
+		return err
+	}
+	resp, err := c.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, ResetSpent: true})
+	if err != nil {
+		return err
+	}
+	a = resp.Agent
+	fmt.Fprintf(c.out, "%q has its whole budget of $%.2f again. It has cost $%.2f in total.\n", a.Name, a.Config.GetBudgetUsd(), a.Usage.GetCostUsd())
 	return nil
 }
 

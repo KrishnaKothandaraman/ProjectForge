@@ -79,7 +79,11 @@ func (f *fakeAgentd) GetAccountLimits(ctx context.Context, req *pb.GetAccountLim
 }
 
 func (f *fakeAgentd) UpdateAgent(_ context.Context, req *pb.UpdateAgentRequest) (*pb.UpdateAgentResponse, error) {
-	a, err := f.change(&pb.Agent{Id: req.AgentId, Personality: req.GetPersonality(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}})
+	changed := &pb.Agent{Id: req.AgentId, Personality: req.GetPersonality(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}, Usage: &pb.Usage{CostUsd: 3}}
+	if req.ResetSpent {
+		changed.CostUsdAtReset = 2.5
+	}
+	a, err := f.change(changed)
 	return &pb.UpdateAgentResponse{Agent: a}, err
 }
 
@@ -422,7 +426,9 @@ func TestProfiles(t *testing.T) {
 	check("PATCH", "a_fox", `{"personality":"Dry wit"}`, 200, `"personality":"Dry wit"`)
 	check("PATCH", "a_fox", `{"personality":""}`, 200, `"personality":""`)
 	check("PATCH", "a_fox", `{"budgetUsd":30.5}`, 200, `"budgetUsd":30.5`)
-	for _, bad := range []string{`{}`, `{"budgetUsd":null}`, `{"budgetUsd":"30"}`, `{"budgetUsd":NaN}`, `{"budgetUsd":1e999}`} {
+	check("PATCH", "a_fox", `{"budgetUsd":30.5}`, 200, `"costUsd":3,"spentUsd":3`)
+	check("PATCH", "a_fox", `{"resetSpent":true}`, 200, `"costUsd":3,"spentUsd":0.5`)
+	for _, bad := range []string{`{}`, `{"resetSpent":false}`, `{"resetSpent":1}`, `{"budgetUsd":null}`, `{"budgetUsd":"30"}`, `{"budgetUsd":NaN}`, `{"budgetUsd":1e999}`} {
 		check("PATCH", "a_fox", bad, 400, `"error"`)
 	}
 	check("PATCH", "a_lost", `{"personality":""}`, 404, `"error"`)

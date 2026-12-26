@@ -74,6 +74,7 @@ func Main() {
 	}
 
 	budget, _ := strconv.ParseFloat(after("--max-budget-usd"), 64)
+	prior := cost // Does not count against the budget.
 
 	var limit atomic.Int64
 	messages := make(chan input, 100)
@@ -121,7 +122,7 @@ func Main() {
 		result := object{"type": "result", "subtype": "success", "stop_reason": "end_turn", "terminal_reason": "completed"}
 		for calls := 0; len(todo) > 0; calls++ {
 			// Like the real one, it keeps running but refuses every further turn.
-			if budget > 0 && cost >= budget {
+			if budget > 0 && cost-prior >= budget {
 				result["subtype"], result["is_error"], result["errors"] = "error_max_budget_usd", true, []string{"Reached maximum budget"}
 				break
 			}

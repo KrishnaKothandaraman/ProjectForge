@@ -109,6 +109,9 @@ message Agent {
   // The most tokens the model accepts. The agent compacts earlier than that, see
   // auto_compact_tokens. 0 until the agent's first turn has ended.
   int64 context_window = 17;
+  // usage.cost_usd when the operator last reset the spending. Only what was spent
+  // since then counts against the budget.
+  double cost_usd_at_reset = 18;
 }
 
 message Picture {
@@ -232,9 +235,13 @@ message UpdateAgentRequest {
   // running turn finishes with the old one.
   optional string personality = 2;
   // Only the operator may change it. A running turn is not interrupted. Raising
-  // it above the agent's cost resumes an agent that was stopped for its budget.
-  // At or below the cost, the agent stops as soon as it is idle.
+  // it above what the agent has spent resumes one that was stopped for its budget.
+  // At or below that, the agent stops as soon as it is idle.
   optional double budget_usd = 3;
+  // Counts the spending against the budget from 0 again. The agent's usage keeps
+  // the total. Only the operator may do it, also during a turn, whose whole cost
+  // then counts as new. Resumes an agent that was stopped for its budget.
+  bool reset_spent = 4;
 }
 
 message UpdateAgentResponse {
@@ -244,7 +251,7 @@ message UpdateAgentResponse {
 message SetPictureRequest {
   string agent_id = 1;
   oneof picture {
-    // A built-in picture, such as "fox".
+    // A built-in picture, such as "shades-grin".
     string name = 2;
     // A PNG, JPEG, GIF or WebP file of up to 2 MB.
     bytes data = 3;

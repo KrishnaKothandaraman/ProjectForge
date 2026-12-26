@@ -70,7 +70,7 @@ type process struct {
 	turnID    string // empty between turns
 	idleSince time.Time
 	stale     bool    // Its instructions or limits are outdated.
-	budget    float64 // The agent's budget when it started.
+	costLimit float64 // The agent's when it started.
 }
 
 // New opens the daemon on a store and starts delivering waiting messages. dir
@@ -115,7 +115,8 @@ func (d *Daemon) recover(ctx context.Context) error {
 			return err
 		}
 		for _, agent := range agents {
-			if agent.Picture == nil { // From before there were pictures.
+			// From before there were pictures, or a built-in one that is gone.
+			if p := agent.Picture; p == nil || p.Name != "" && d.builtIn[p.Name] == nil {
 				if err := d.assignPicture(tx, agent); err != nil {
 					return err
 				}
@@ -441,13 +442,13 @@ func (d *Daemon) load(ctx context.Context, agent *pb.Agent, h harness.Harness) (
 		Env:               map[string]string{"AGENTD_AGENT_ID": agent.Id, "AGENTD_SOCKET": d.socket, "PATH": path},
 		ResumeID:          session.HarnessSessionId,
 		PriorCostUSD:      session.Usage.GetCostUsd(),
-		BudgetUSD:         agent.Config.GetBudgetUsd() - agent.Usage.GetCostUsd(),
+		BudgetUSD:         costLimit(agent) - agent.Usage.GetCostUsd(),
 		AutoCompactTokens: agent.Config.GetAutoCompactTokens(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	p := &process{Session: running, agentID: agent.Id, sessionID: session.Id, idleSince: time.Now(), budget: agent.Config.GetBudgetUsd()}
+	p := &process{Session: running, agentID: agent.Id, sessionID: session.Id, idleSince: time.Now(), costLimit: costLimit(agent)}
 	d.live[agent.Id] = p
 	d.tasks.Go(func() { d.follow(p) })
 	return p, nil
@@ -590,7 +591,7 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 				if err := d.detach(tx, agent, p, pb.AgentState_AGENT_STATE_IDLE, "", pb.StopReason_STOP_REASON_CANCELLED, ""); err != nil {
 					return err
 				}
-				return tx.notify(agent.Id, "Your last turn was cut off at your old budget. The operator has raised it, so carry on where you left off.")
+				return tx.notify(agent.Id, "Your last turn was cut off at your old budget. The operator has raised or reset it, so carry on where you left off.")
 			})
 		} else if p.stale {
 			var agent *pb.Agent
@@ -630,7 +631,7 @@ type budgetState int
 const (
 	budgetLeft   budgetState = iota
 	budgetSpent              // The agent has to stop.
-	budgetRaised             // The process ended the turn at an earlier, lower budget.
+	budgetRaised             // The process ended the turn at an earlier, lower limit.
 )
 
 // budgetReason is the state reason of agents that were stopped for their budget.
@@ -673,10 +674,10 @@ func (d *Daemon) turnEnded(tx *txn, p *process, e harness.TurnEnded) (budgetStat
 	if err := tx.saveAgent(agent); err != nil {
 		return budgetLeft, err
 	}
-	switch budget := agent.Config.GetBudgetUsd(); {
-	case agent.Usage.CostUsd >= budget:
+	switch limit := costLimit(agent); {
+	case agent.Usage.CostUsd >= limit:
 		return budgetSpent, nil
-	case e.BudgetSpent && budget > p.budget:
+	case e.BudgetSpent && limit > p.costLimit:
 		return budgetRaised, nil
 	case e.BudgetSpent:
 		return budgetSpent, nil // Only rounding is left.

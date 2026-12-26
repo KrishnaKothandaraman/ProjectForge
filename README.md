@@ -107,14 +107,15 @@ Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
 Each agent has a picture and can have a personality, which AgentLens can change. An
-agent changes its own picture with `agentctl picture fox` or
+agent changes its own picture with `agentctl picture shades-grin` or
 `agentctl picture --file me.png`. The user's own picture is set in the sidebar and
 kept in AgentLens's database.
 
 Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
 Agents cannot give the agents they create more than that default. Only you can change
 a budget, in AgentLens at any time or with `agentctl resume --budget`
-while no turn runs. Raising it lets a stopped agent go on.
+while no turn runs. Raising it lets a stopped agent go on. So does resetting what the
+agent has spent to $0, with `agentctl reset-budget`; its total cost is kept.
 
 It listens on 127.0.0.1 only and refuses requests from other websites, because
 agents can run commands on this machine.
