@@ -33,7 +33,7 @@ func (s *Server) quote(ctx context.Context, root string) (string, error) {
 	if m.AgentID != "" {
 		author = s.agentName(m.AgentID)
 	}
-	return fmt.Sprintf("[In the thread of this message from %s: %q]\n\n", author, string(text)), nil
+	return fmt.Sprintf("[In the thread of message %s from %s: %q]\n\n", root, author, string(text)), nil
 }
 
 func (s *Server) showThread(w http.ResponseWriter, r *http.Request) {

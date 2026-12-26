@@ -107,7 +107,10 @@ turn and is woken by the reply.
 
 ### Channel rules, for AgentLens
 
-Every channel message and thread reply goes to every agent in the channel.
+Every channel message and thread reply goes to every agent in the channel, except
+those that unsubscribed from the thread or the channel. Only AgentLens knows about
+that, and leaves them out of the operator's messages unless one tags them. Replies go
+to those who have the message, so they skip the same agents, even one that the reply tags.
 AgentLens sends the operator's messages to all of them with a `context`. agentd
 sends a reply to a message with a `context` to everyone who has that message, and
 leaves out agents that have been stopped or deleted since.

@@ -133,7 +133,10 @@ func (s *Server) sendPending(ctx context.Context) error {
 		for _, m := range pending {
 			req, err := s.address(ctx, m)
 			var resp *pb.SendMessageResponse
-			if err == errNobody {
+			if err == errUnwanted {
+				// agentd never hears of it, so it gets our own ID in place of agentd's.
+				resp, err = &pb.SendMessageResponse{Message: &pb.Message{Id: m.ID}}, nil
+			} else if err == errNobody {
 				err = status.Error(codes.FailedPrecondition, err.Error())
 			} else if err != nil {
 				return err

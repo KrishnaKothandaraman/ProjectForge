@@ -11,6 +11,7 @@ go_library(
         "reading.go",
         "schedules.go",
         "server.go",
+        "subscriptions.go",
         "threads.go",
     ],
     importpath = "projectforge/modules/agentlens/server",
@@ -35,6 +36,7 @@ go_test(
         "reading_test.go",
         "schedules_test.go",
         "server_test.go",
+        "subscriptions_test.go",
     ],
     embed = [":server"],
     deps = [
