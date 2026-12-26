@@ -51,7 +51,8 @@ type Agent struct {
 	// compacts shortly before that.
 	CompactWindow int64 `json:"compactWindow,omitempty"`
 
-	extra *string // The instructions that agentd has from us. Nil if none, not even empty ones.
+	created time.Time // Zero while unknown.
+	extra   *string   // The instructions that agentd has from us. Nil if none, not even empty ones.
 }
 
 // Step is one thing an agent did in its latest turn.

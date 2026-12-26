@@ -14,6 +14,7 @@ type Profile struct {
 	CallNames   []string // What to call them.
 	Description string
 	Personality string
+	BirthDate   string // As in 1990-04-05, or empty if none was set.
 	PictureID   string // Changes with the picture. Empty while there is none.
 }
 
@@ -23,12 +24,12 @@ type Picture struct {
 	Data     []byte
 }
 
-const profileColumns = `agent_id, tag, name, call_names, description, personality, picture_id`
+const profileColumns = `agent_id, tag, name, call_names, description, personality, birth_date, picture_id`
 
 func scanProfile(row rowScanner) (*Profile, error) {
 	p := &Profile{}
 	var names string
-	if err := row.Scan(&p.AgentID, &p.Tag, &p.Name, &names, &p.Description, &p.Personality, &p.PictureID); err != nil {
+	if err := row.Scan(&p.AgentID, &p.Tag, &p.Name, &names, &p.Description, &p.Personality, &p.BirthDate, &p.PictureID); err != nil {
 		return nil, err
 	}
 	return p, json.Unmarshal([]byte(names), &p.CallNames)
@@ -68,10 +69,10 @@ func (s *Store) PutProfile(ctx context.Context, p *Profile) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO profiles (agent_id, tag, name, call_names, description, personality) VALUES (?, ?, ?, ?, ?, ?)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO profiles (agent_id, tag, name, call_names, description, personality, birth_date) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT DO UPDATE SET tag = excluded.tag, name = excluded.name, call_names = excluded.call_names,
-			description = excluded.description, personality = excluded.personality`,
-		p.AgentID, p.Tag, p.Name, string(names), p.Description, p.Personality)
+			description = excluded.description, personality = excluded.personality, birth_date = excluded.birth_date`,
+		p.AgentID, p.Tag, p.Name, string(names), p.Description, p.Personality, p.BirthDate)
 	return err
 }
 

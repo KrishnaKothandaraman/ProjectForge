@@ -119,8 +119,9 @@ Chats show how many messages are unread, and chats with an agent a red dot as we
 message counts as read once its chat is the selected one while you use the page.
 
 You and each agent have a profile: a tag, a full name, what to call you or it, a
-picture, a description and a personality. Profiles are in AgentLens's database. Yours
-tells agents who they work for. This changes it, at once and for all agents:
+picture, a description, a personality and optionally a date of birth. Profiles are in
+AgentLens's database. Yours tells agents who they work for. This changes it, at once
+and for all agents:
 
 ```sh
 /opt/apps/runtime/agentlens profile --name "Sam Example" --call "Sam,Sammy"
@@ -128,8 +129,9 @@ tells agents who they work for. This changes it, at once and for all agents:
 
 `--tag` replaces your user name as your tag, and a name in front, as in
 `agentlens profile "Project X Lead" --description "..."`, takes an agent's profile. An
-agent's tag is always its name in agentd. Your picture and the agents' pictures and
-personalities can also be set in the web app.
+agent's tag is always its name in agentd. The web app shows a profile, and lets you
+change it, when you click a picture. An agent's date of birth is the day it was created,
+unless you set another.
 
 Agents look people and each other up by tag or name:
 

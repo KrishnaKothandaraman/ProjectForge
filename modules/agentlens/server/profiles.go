@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
@@ -32,7 +33,8 @@ type Profile struct {
 	CallNames   []string `json:"callNames"`
 	Description string   `json:"description"`
 	Personality string   `json:"personality"`
-	Picture     string   `json:"picture"` // URL
+	BirthDate   string   `json:"birthDate"` // As in 1990-04-05, or empty. By default the day an agent was created.
+	Picture     string   `json:"picture"`   // URL
 }
 
 const (
@@ -180,9 +182,11 @@ func (s *Server) sharedInstructions(p store.Profile) string {
 	}
 	call := ""
 	if len(p.CallNames) > 0 {
-		call = " Call them " + strings.Join(p.CallNames, " or ") + "."
+		call = " When you use their name, call them " + strings.Join(p.CallNames, " or ") + "."
 	}
 	return fmt.Sprintf(`Messages with from_type="operator" come from %s. "The operator" always means them.%s
+
+Names and profiles are there so that you know who someone is. Do not address people or agents by name in every message, only where it is needed, for example to make clear who is meant.
 
 They read your messages in AgentLens, a chat app. It shows images, so attach a screenshot rather than giving its path.
 
@@ -251,7 +255,7 @@ func (s *Server) profiles(ctx context.Context) ([]Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	me := Profile{ID: myProfile, Kind: "person", Tag: person.Tag, Name: person.Name, CallNames: person.CallNames, Description: person.Description, Personality: person.Personality}
+	me := Profile{ID: myProfile, Kind: "person", Tag: person.Tag, Name: person.Name, CallNames: person.CallNames, Description: person.Description, Personality: person.Personality, BirthDate: person.BirthDate}
 	if person.PictureID != "" {
 		me.Picture = s.URL + "/api/me/picture"
 	}
@@ -263,6 +267,7 @@ func (s *Server) profiles(ctx context.Context) ([]Profile, error) {
 			continue
 		}
 		p := Profile{ID: a.ID, Kind: "agent", Tag: a.Name, Name: a.Name, CallNames: []string{}, Description: a.Description, Personality: a.Personality}
+		p.BirthDate = birthday(a.created, time.Local)
 		if a.Picture != "" {
 			p.Picture = s.URL + a.Picture
 		}
@@ -276,10 +281,21 @@ func (s *Server) profiles(ctx context.Context) ([]Profile, error) {
 			if own.CallNames != nil {
 				p.CallNames = own.CallNames
 			}
+			if own.BirthDate != "" {
+				p.BirthDate = own.BirthDate
+			}
 		}
 		all = append(all, p)
 	}
 	return all, nil
+}
+
+// birthday is the day on which an agent was created, or empty if that is unknown.
+func birthday(created time.Time, zone *time.Location) string {
+	if created.IsZero() {
+		return ""
+	}
+	return created.In(zone).Format(time.DateOnly)
 }
 
 // profileChange has the fields to replace. Empty ones go back to the default.
@@ -289,6 +305,7 @@ type profileChange struct {
 	CallNames   *[]string `json:"callNames"`
 	Description *string   `json:"description"`
 	Personality *string   `json:"personality"`
+	BirthDate   *string   `json:"birthDate"`
 }
 
 // check tidies the fields and returns what is wrong with them.
@@ -297,6 +314,13 @@ func (c *profileChange) check() error {
 		*c.Tag = strings.TrimPrefix(strings.TrimSpace(*c.Tag), "@")
 		if strings.ContainsAny(*c.Tag, "@\"") || len(strings.Fields(*c.Tag)) > 1 {
 			return errors.New("a tag is one word without @ or quotes")
+		}
+	}
+	if c.BirthDate != nil && *c.BirthDate != "" {
+		// Somewhere it may be tomorrow already.
+		born, err := time.Parse(time.DateOnly, *c.BirthDate)
+		if err != nil || born.Year() < 1 || born.After(time.Now().Add(24*time.Hour)) {
+			return errors.New("a date of birth is a past date like 1990-04-05")
 		}
 	}
 	names := []*string{}
@@ -347,7 +371,7 @@ func (s *Server) patchProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	var change profileChange
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&change); err != nil || change == (profileChange{}) {
-		respondError(w, http.StatusBadRequest, "send JSON with a tag, name, callNames, description or personality")
+		respondError(w, http.StatusBadRequest, "send JSON with a tag, name, callNames, description, personality or birthDate")
 		return
 	}
 	if err := change.check(); err != nil {
@@ -401,7 +425,7 @@ func (s *Server) changeProfile(ctx context.Context, agentID string, c profileCha
 	if p == nil {
 		p = &store.Profile{AgentID: agentID}
 	}
-	for to, from := range map[*string]*string{&p.Tag: c.Tag, &p.Name: c.Name, &p.Description: c.Description, &p.Personality: c.Personality} {
+	for to, from := range map[*string]*string{&p.Tag: c.Tag, &p.Name: c.Name, &p.Description: c.Description, &p.Personality: c.Personality, &p.BirthDate: c.BirthDate} {
 		if from != nil {
 			*to = *from
 		}

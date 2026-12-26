@@ -128,6 +128,7 @@ var upgrades = []string{
 	INSERT INTO profiles (agent_id, tag, name, call_names, description, personality) VALUES ('', '', '', '[]', '', '');
 	UPDATE profiles SET (picture_id, picture_type, picture) = (SELECT id, type, data FROM my_picture) WHERE EXISTS (SELECT 1 FROM my_picture);
 	DROP TABLE my_picture;`,
+	`ALTER TABLE profiles ADD COLUMN birth_date TEXT NOT NULL DEFAULT '';`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

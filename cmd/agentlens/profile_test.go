@@ -15,7 +15,7 @@ func TestProfile(t *testing.T) {
 	t.Setenv("AGENTD_AGENT_ID", "")
 	var patched string
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sam := server.Profile{ID: "me", Kind: "person", Tag: "sam", Name: "Sam Example", CallNames: []string{"Sam", "Sammy"}}
+		sam := server.Profile{ID: "me", Kind: "person", Tag: "sam", Name: "Sam Example", CallNames: []string{"Sam", "Sammy"}, BirthDate: "1990-04-05"}
 		body, _ := io.ReadAll(r.Body)
 		switch name := r.URL.Query().Get("name"); {
 		case r.Method == "PATCH" && r.Header.Get(server.CommandHeader) != "":
@@ -42,13 +42,14 @@ func TestProfile(t *testing.T) {
 		}
 	}
 	run("Call them:   Sam, Sammy\n")
+	run("Born:        1990-04-05\n")
 	run("nobody", "x")
 	run("put the name first", "--name", "x", "y")
 	if patched != "" {
 		t.Errorf("changed without flags: %s", patched)
 	}
-	run("Name:        Sam Example", "--name", "Sam Example", "--call", "Sam,Sammy")
-	if patched != `/api/profiles/me {"callNames":["Sam","Sammy"],"name":"Sam Example"}` {
+	run("Name:        Sam Example", "--name", "Sam Example", "--call", "Sam,Sammy", "--born", "1990-04-05")
+	if patched != `/api/profiles/me {"birthDate":"1990-04-05","callNames":["Sam","Sammy"],"name":"Sam Example"}` {
 		t.Errorf("sent %s", patched)
 	}
 	run("2 profiles", "Two Words", "--description", "x")

@@ -281,8 +281,15 @@ func toAgent(a *pb.Agent) Agent {
 		Deleted:     a.DeleteTime != nil,
 		Personality: a.Personality, Picture: pictureURL(a.Id, a.Picture.GetId()), extra: a.ExtraInstructions,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
-		Compacting: compacting,
+		Compacting: compacting, created: createTime(a),
 	}
+}
+
+func createTime(a *pb.Agent) time.Time {
+	if a.CreateTime == nil {
+		return time.Time{}
+	}
+	return a.CreateTime.AsTime()
 }
 
 func toLimits(reported *pb.AccountLimits) []Limit {

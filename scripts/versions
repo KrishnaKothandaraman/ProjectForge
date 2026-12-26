@@ -5,6 +5,6 @@
 # when it changes its database. Then raise what the other part needs.
 # agentd must keep working with an older agentlens, and agentlens with an older web.
 agentd=6
-agentlens=7
+agentlens=8
 agentlens_needs_agentd=6
-web_needs_agentlens=6
+web_needs_agentlens=8

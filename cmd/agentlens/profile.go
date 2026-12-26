@@ -35,6 +35,7 @@ func profile(args []string, out io.Writer) error {
 	flags.String("call", "", "what to call you, separated by commas")
 	flags.String("description", "", "what others should know")
 	flags.String("personality", "", "how an agent should come across")
+	flags.String("born", "", "date of birth, as in 1990-04-05; an agent has the day it was created by default")
 	name := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		name, args = args[0], args[1:]
@@ -53,6 +54,8 @@ func profile(args []string, out io.Writer) error {
 		case "url":
 		case "call":
 			change["callNames"] = strings.Split(f.Value.String(), ",")
+		case "born":
+			change["birthDate"] = f.Value.String()
 		default:
 			change[f.Name] = f.Value.String()
 		}
@@ -83,7 +86,7 @@ func profile(args []string, out io.Writer) error {
 	for _, p := range found {
 		for _, line := range [][2]string{
 			{"Tag", p.Tag}, {"Name", p.Name}, {"Call them", strings.Join(p.CallNames, ", ")}, {"Kind", p.Kind},
-			{"Description", p.Description}, {"Personality", p.Personality}, {"Picture", p.Picture},
+			{"Description", p.Description}, {"Personality", p.Personality}, {"Born", p.BirthDate}, {"Picture", p.Picture},
 		} {
 			if line[1] != "" {
 				fmt.Fprintf(out, "%-12s %s\n", line[0]+":", line[1])

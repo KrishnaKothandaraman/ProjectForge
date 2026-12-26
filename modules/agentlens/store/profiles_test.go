@@ -16,7 +16,7 @@ func TestProfiles(t *testing.T) {
 	if p, picture := must[*Profile](t)(s.Profile(ctx, "a_1")), must[*Picture](t)(s.Picture(ctx, "")); p != nil || picture != nil {
 		t.Errorf("without any: %+v, %+v", p, picture)
 	}
-	want := &Profile{AgentID: "a_1", Name: "Fox", CallNames: []string{"Foxy"}, Description: "sly", Personality: "dry"}
+	want := &Profile{AgentID: "a_1", Name: "Fox", CallNames: []string{"Foxy"}, Description: "sly", Personality: "dry", BirthDate: "2020-02-29"}
 	for _, err := range []error{
 		s.PutProfile(ctx, &Profile{AgentID: "a_1", Name: "Old"}),
 		s.SetPicture(ctx, "a_1", Picture{ID: "1", Type: "image/gif", Data: []byte("old")}),
