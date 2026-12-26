@@ -136,6 +136,9 @@ func TestChannelMessages(t *testing.T) {
 	if !strings.Contains(got.Text, "About #ops") || !strings.HasSuffix(got.Text, "\n\n@Canary hello") || strings.Count(got.Text, "@Canary") != 1 {
 		t.Errorf("first text = %q", got.Text)
 	}
+	if !strings.Contains(got.Text, "Address the operator in the same way, as sam.") {
+		t.Errorf("the operator's name is missing: %q", got.Text)
+	}
 	second := e.accepted(e.send(c.ID, "again", ""))
 	if second.Text != "again" {
 		t.Errorf("the channel was explained twice: %q", second.Text)
@@ -200,7 +203,7 @@ func TestThread(t *testing.T) {
 	next := e.watch()
 	mine := e.send("a_chief", "and this?", root.ID)
 	sent := e.accepted(mine)
-	if !strings.HasPrefix(sent.Text, "[In the thread of this message from the operator: \"Fleet Chief long") ||
+	if !strings.HasPrefix(sent.Text, "[In the thread of message "+root.ID+" from the operator: \"Fleet Chief long") ||
 		!strings.HasSuffix(sent.Text, "…\"]\n\nand this?") || sent.Context != "" {
 		t.Errorf("agentd got %q", sent.Text)
 	}
@@ -234,7 +237,7 @@ func TestThread(t *testing.T) {
 	// A thread about an agent's message names that agent.
 	e.agentd.reply("m_u", e.accepted(root), "an answer")
 	e.until("the answer", func() bool { return len(e.messages()) == 2 })
-	if m := e.accepted(e.send("a_chief", "why?", "m_u")); !strings.HasPrefix(m.Text, `[In the thread of this message from Fleet Chief: "an answer"]`) {
+	if m := e.accepted(e.send("a_chief", "why?", "m_u")); !strings.HasPrefix(m.Text, `[In the thread of message m_u from Fleet Chief: "an answer"]`) {
 		t.Errorf("agentd got %q", m.Text)
 	}
 	for _, id := range []string{"nope", mine.ID} {

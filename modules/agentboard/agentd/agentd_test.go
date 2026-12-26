@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
@@ -70,15 +72,22 @@ func TestPrompts(t *testing.T) {
 	cfg := DefaultConfig()
 	chief := &pb.Agent{Id: "a_1", Name: "Chief", Config: &pb.AgentConfig{}}
 	helper := &pb.Agent{Id: "a_2", Name: "Helper", Description: "helps", Depth: 2, Config: &pb.AgentConfig{SystemPrompt: "Speak French."}}
-	if p := systemPrompt(cfg, chief, nil); !strings.Contains(p, "root of the team") || !strings.Contains(p, "agentctl spawn") {
+	if p := systemPrompt(cfg, chief, nil, ""); !strings.Contains(p, "root of the team") || !strings.Contains(p, "agentctl spawn") {
 		t.Error(p)
 	}
-	if p := systemPrompt(cfg, helper, chief); !strings.Contains(p, `created you, is "Chief"`) || strings.Contains(p, "agentctl spawn") || !strings.Contains(p, "Speak French.") {
+	if p := systemPrompt(cfg, helper, chief, ""); !strings.Contains(p, `created you, is "Chief"`) || strings.Contains(p, "agentctl spawn") || !strings.Contains(p, "Speak French.") {
 		t.Error(p)
 	}
 
 	chief.Personality = "A calm captain."
-	if p := systemPrompt(cfg, chief, nil); !strings.Contains(p, "personality") || !strings.Contains(p, "\nA calm captain.\n") {
+	if p := systemPrompt(cfg, chief, nil, ""); !strings.Contains(p, "personality") || !strings.Contains(p, "\nA calm captain.\n") {
+		t.Error(p)
+	}
+	chief.ExtraInstructions = new("Be brief.")
+	if p := systemPrompt(cfg, chief, nil, "For all."); strings.Contains(p, "captain") || !strings.HasSuffix(p, "\nFor all.\n\nBe brief.\n") {
+		t.Error(p)
+	}
+	if p := systemPrompt(cfg, helper, chief, "For all."); !strings.HasSuffix(p, "\nSpeak French.\n\nFor all.\n") {
 		t.Error(p)
 	}
 
@@ -120,6 +129,7 @@ func (s *simple) Start(context.Context, harness.Options) (harness.Session, error
 }
 func (s *simple) Send(id, _ string) error      { s.sent <- id; return nil }
 func (s *simple) Interrupt() error             { return nil }
+func (s *simple) Compact() error               { return nil }
 func (s *simple) Close(context.Context) error  { close(s.events); return nil }
 func (s *simple) Events() <-chan harness.Event { return s.events }
 func (s *simple) Err() error                   { return nil }
@@ -169,6 +179,9 @@ func TestHarnessWithoutSteeringGetsOneMessagePerTurn(t *testing.T) {
 		h.events <- harness.ToolCall{Title: "odd", Input: map[string]any{"x": make(chan int)}}
 		h.events <- harness.TurnEnded{Reason: pb.StopReason_STOP_REASON_END_TURN}
 		_ = i
+	}
+	if _, err := d.CompactAgent(ctx, &pb.CompactAgentRequest{AgentId: list.Agents[0].Id}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "cannot compact") {
+		t.Errorf("compacting without support: %v", err)
 	}
 	// A turn the harness starts by itself counts as running.
 	h.events <- harness.TurnStarted{}
@@ -254,7 +267,7 @@ func TestMergeLimits(t *testing.T) {
 	if strings.Join(got, ", ") != "5 hours, Weekly, A weekly, C weekly" || len(reported.Limits) != 2 {
 		t.Errorf("merged = %v", got)
 	}
-	if first := mergeLimits(nil, reported, now); len(first.Limits) != 2 {
+	if first := mergeLimits(nil, reported, now); len(first.Limits) != 2 || !first.Limits[0].ReadTime.AsTime().Equal(now) {
 		t.Errorf("first = %v", first)
 	}
 }

@@ -74,7 +74,10 @@ func TestTranslatesOutput(t *testing.T) {
 {"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]}]}}
 {"type":"assistant","message":{"model":"big","usage":{"input_tokens":321},"content":[]}}
 {"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0},"content":[]}}
+{"type":"system","subtype":"status","status":"compacting"}
+{"type":"system","subtype":"status","status":null,"compact_result":"success"}
 {"type":"system","subtype":"compact_boundary"}
+{"type":"control_response","response":{"response":{"totalTokens":50}}}
 {"type":"assistant","message":{"model":"big","usage":{"input_tokens":321},"content":[]}}
 {"type":"result","subtype":"success","stop_reason":"end_turn","total_cost_usd":1.5,"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4},"modelUsage":{"big[1m]":{"contextWindow":1000000},"big":{"contextWindow":200000},"small":{"contextWindow":5}}}
 {"type":"result","subtype":"success","stop_reason":"max_tokens","total_cost_usd":0.25}
@@ -104,7 +107,8 @@ func TestTranslatesOutput(t *testing.T) {
 		harness.Thought{Text: "hm"}, harness.Text{Text: "hi"},
 		harness.ToolCall{ID: "t1", Title: "Bash", Input: map[string]any{"command": "ls"}},
 		harness.ToolResult{ID: "t1", Output: "a\nb", Failed: true},
-		harness.Compacted{},
+		harness.CompactionStarted{}, harness.CompactionEnded{}, harness.Compacted{},
+		harness.ContextUsed{Tokens: 50},
 		harness.ContextUsed{Tokens: 321},
 		harness.ContextUsed{Window: 1_000_000},
 		first,
@@ -132,6 +136,64 @@ func TestTranslatesOutput(t *testing.T) {
 }
 
 // The window is that of the model that answered, even after a switch.
+// The answers of Claude Code 2.1.358 to a /compact message, shortened.
+func TestCompact(t *testing.T) {
+	const begin = `{"type":"command_lifecycle","command_uuid":"ID","state":"started"}
+{"type":"system","subtype":"status","status":"compacting"}
+`
+	const result = `{"type":"result","subtype":"success","total_cost_usd":1.5}
+`
+	for name, test := range map[string]struct {
+		output string
+		want   []harness.Event
+	}{
+		"success": {begin + `{"type":"system","subtype":"status","status":null,"compact_result":"success"}
+{"type":"system","subtype":"init","session_id":"s1","model":"big"}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isReplay":true,"uuid":"ID","message":{"content":"/compact"}}
+` + result + `{"type":"control_response","response":{"response":{"totalTokens":50}}}
+`, []harness.Event{
+			harness.CompactionStarted{}, harness.SessionStarted{ID: "s1"}, harness.Compacted{},
+			harness.CompactionEnded{Usage: &pb.Usage{CostUsd: 0.5}}, harness.ContextUsed{Tokens: 50},
+		}},
+		"nothing to compact": {`{"type":"command_lifecycle","command_uuid":"ID","state":"started"}
+{"type":"system","subtype":"init","session_id":"s1","model":"big"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Error: No messages to compact"}]}}
+` + result, []harness.Event{
+			harness.SessionStarted{ID: "s1"}, harness.CompactionEnded{Error: "No messages to compact", Usage: &pb.Usage{CostUsd: 0.5}},
+		}},
+		"failure": {begin + `{"type":"system","subtype":"status","status":null,"compact_result":"failed","compact_error":"overloaded"}
+` + result, []harness.Event{
+			harness.CompactionStarted{}, harness.CompactionEnded{Error: "overloaded", Usage: &pb.Usage{CostUsd: 0.5}},
+		}},
+		"failure of an automatic one": {`{"type":"system","subtype":"status","status":"compacting"}
+{"type":"system","subtype":"status","status":null,"compact_result":"failed"}
+`, []harness.Event{
+			harness.CompactionStarted{}, harness.CompactionEnded{Error: "failed"},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "out")
+			if err := os.WriteFile(path, []byte(test.output), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := play(t, `id=$(grep -m1 /compact | sed 's/.*"uuid":"\([^"]*\)".*/\1/'); sed "s/ID/$id/" `+path)
+			if err := s.Compact(); err != nil {
+				t.Fatal(err)
+			}
+			var got []harness.Event
+			for _, e := range collect(s) {
+				if _, ok := e.(harness.LimitsReported); !ok {
+					got = append(got, e)
+				}
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("got  %+v\nwant %+v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestWindow(t *testing.T) {
 	var l line
 	if err := json.Unmarshal([]byte(`{"modelUsage":{"big":{"contextWindow":9},"small":{"contextWindow":5}}}`), &l); err != nil {

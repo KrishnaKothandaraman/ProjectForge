@@ -2,7 +2,12 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "store",
-    srcs = ["store.go"],
+    srcs = [
+        "instructions.go",
+        "limits.go",
+        "schedules.go",
+        "store.go",
+    ],
     importpath = "projectforge/modules/agentboard/store",
     visibility = ["//visibility:public"],
     deps = [

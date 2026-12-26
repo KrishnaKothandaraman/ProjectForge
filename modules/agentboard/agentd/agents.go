@@ -86,17 +86,17 @@ func sender(caller *pb.Agent, client string) *pb.Participant {
 	if caller != nil {
 		return &pb.Participant{Kind: &pb.Participant_AgentId{AgentId: caller.Id}}
 	}
-	// The daemon's own notices must stay recognizable.
-	if client == "" || client == systemClient {
+	// The daemon's own messages must stay recognizable.
+	if client == "" || client == systemClient || client == scheduleClient {
 		client = "operator"
 	}
 	return &pb.Participant{Kind: &pb.Participant_Client{Client: client}}
 }
 
 func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb.SpawnAgentResponse, error) {
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return nil, status.Error(codes.InvalidArgument, "name is required")
+	name, err := checkName(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	if cwd := req.Config.GetCwd(); cwd != "" && !filepath.IsAbs(cwd) {
 		return nil, status.Errorf(codes.InvalidArgument, "cwd %q is not an absolute path", cwd)
@@ -118,7 +118,7 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 		if err != nil {
 			return nil, err
 		}
-		parentID = agents[0].Id // The Fleet Chief is always the first.
+		parentID = agents[0].Id // The root agent is always the first.
 	}
 	parent, err := d.agent(ctx, parentID)
 	if err != nil {
@@ -153,11 +153,8 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 		resp.Message = &pb.Message{Sender: sender(caller, ""), Text: req.InitialMessage}
 		return tx.addMessage(resp.Message, []string{resp.Agent.Id}, "")
 	})
-	if errors.Is(err, store.ErrConflict) {
-		return nil, status.Errorf(codes.AlreadyExists, "an agent named %q already exists", name)
-	}
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(err, name)
 	}
 	d.pump()
 	return resp, nil
@@ -189,7 +186,7 @@ func (d *Daemon) ListAgents(ctx context.Context, req *pb.ListAgentsRequest) (*pb
 			}
 			below[a.Id] = true
 		}
-		if strings.Contains(strings.ToLower(a.Name+"\n"+a.Description), filter) &&
+		if strings.Contains(strings.ToLower(a.Name+"\n"+strings.Join(a.FormerNames, "\n")+"\n"+a.Description), filter) &&
 			(len(req.States) == 0 || slices.Contains(req.States, a.State)) {
 			resp.Agents = append(resp.Agents, a)
 		}
@@ -285,6 +282,9 @@ func (d *Daemon) DeleteAgent(ctx context.Context, req *pb.DeleteAgentRequest) (*
 	err = d.write(ctx, func(tx *txn) error {
 		for _, a := range agents {
 			if err := tx.moveDeliveries(a.Id, pb.DeliveryState_DELIVERY_STATE_QUEUED, pb.DeliveryState_DELIVERY_STATE_FAILED, "agent was deleted"); err != nil {
+				return err
+			}
+			if err := tx.deleteSchedules(a.Id); err != nil {
 				return err
 			}
 			a.DeleteTime = timestamppb.Now()

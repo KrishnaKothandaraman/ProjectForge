@@ -248,7 +248,11 @@ func (s *Server) recipients(m *pb.Message) (recipients []store.Recipient) {
 	return recipients
 }
 
-var errNobody = errors.New("every agent in this channel is stopped")
+var (
+	errNobody = errors.New("every agent in this channel is stopped")
+	// errUnwanted is not a failure: the message stays here, for the user.
+	errUnwanted = errors.New("every agent in this channel has unsubscribed")
+)
 
 // address works out who gets a message of ours, and what agentd is to tell them.
 func (s *Server) address(ctx context.Context, m *store.Message) (*pb.SendMessageRequest, error) {
@@ -270,41 +274,70 @@ func (s *Server) address(ctx context.Context, m *store.Message) (*pb.SendMessage
 		return req, err
 	}
 	req.Context, req.RecipientAgentIds = "#"+channel.Name, nil
+	unsubscribed, err := s.store.Unsubscribed(ctx, channel.ID, m.ThreadID)
+	if err != nil {
+		return nil, err
+	}
 	// agentd refuses the whole message if one of the agents cannot get it.
-	var names []string
+	var names, all []string
 	s.mu.Lock()
 	for _, a := range s.known {
+		if !a.Deleted {
+			all = append(all, a.Name)
+		}
+	}
+	tags := tagged(m.Text, all)
+	for _, a := range s.known {
 		if slices.Contains(channel.Members, a.ID) && !a.Deleted && a.State != "stopped" {
-			req.RecipientAgentIds = append(req.RecipientAgentIds, a.ID)
 			names = append(names, a.Name)
+			if !unsubscribed[a.ID] || tags[a.Name] {
+				req.RecipientAgentIds = append(req.RecipientAgentIds, a.ID)
+			}
 		}
 	}
 	s.mu.Unlock()
 	if len(names) == 0 {
 		return nil, errNobody
 	}
+	if len(req.RecipientAgentIds) == 0 {
+		return nil, errUnwanted
+	}
 	reached, err := s.store.Reached(ctx, channel.ID)
 	if err != nil {
 		return nil, err
 	}
 	if slices.ContainsFunc(req.RecipientAgentIds, func(id string) bool { return !slices.Contains(reached, id) }) {
-		req.Text = s.introduce(channel, names) + req.Text
+		person, err := s.person(ctx)
+		if err != nil {
+			return nil, err
+		}
+		req.Text = s.introduce(channel, person, names) + req.Text
 	}
 	return req, nil
 }
 
-// introduce explains a channel to agents that are new in it.
-func (s *Server) introduce(c *store.Channel, names []string) string {
+// introduce explains a channel to agents that do not know it yet. When agents have
+// to learn something new here, an upgrade of the database can set introduced again.
+func (s *Server) introduce(c *store.Channel, person store.Profile, names []string) string {
 	agenda := c.TodoID
 	list := s.allTodos()
 	if i := slices.IndexFunc(list, func(t todos.Todo) bool { return t.ID == c.TodoID }); i >= 0 {
 		agenda = fmt.Sprintf("%q, in %s", list[i].Title, list[i].Path)
 	}
-	return fmt.Sprintf(`[About #%s, for those who are new here: it is a channel of the operator with %s.
+	owner, address := "the operator", ""
+	if person.Name != "" {
+		owner = mention(person.Name) + ", the human you work for,"
+	}
+	if person.Tag != "" {
+		address = " Address " + callName(person) + " in the same way, as " + mention(person.Tag) + "."
+	}
+	// Agents have $AGENTD_AGENT_ID in their environment.
+	return fmt.Sprintf(`[About #%s, for those who do not know this yet: it is a channel of %s with %s.
 Agenda: %s
 Workspace: %s
-Everyone in the channel gets every message and every reply. Answer with agentctl reply. Put @ and a name in your text to address one member.
-To start a message of your own here, use agentctl send --context "#%s" --to "Name,Other Name" with every member.]
+Everyone in the channel gets every message and every reply, unless they unsubscribe. Answer with agentctl reply. Put @ and a name in your text to address one member.%s
+To start a message of your own here, use agentctl send --context "#%s" --to "Name,Other Name" with every member.
+To get no more of a thread that does not concern you, run: curl -sS -X DELETE "%s/api/subscriptions/THREAD_ID/$AGENTD_AGENT_ID". THREAD_ID is the message that the thread is about, as given at the top of the operator's messages in it. The operator still reaches you there with @ and your name. With PUT instead of DELETE you get it again. For the whole channel, the ID is %s.]
 
-`, c.Name, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), c.Name)
+`, c.Name, owner, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), address, c.Name, s.URL, c.ID)
 }

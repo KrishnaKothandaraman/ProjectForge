@@ -1,13 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"time"
 
@@ -23,34 +23,30 @@ const (
 )
 
 // pictureURL changes with the picture, so browsers may keep each one for good.
-func pictureURL(a *pb.Agent) string {
-	if a.Picture == nil {
-		return "" // agentd is older than pictures.
+func pictureURL(agentID, pictureID string) string {
+	if pictureID == "" {
+		return ""
 	}
-	return "/api/agents/" + url.PathEscape(a.Id) + "/picture?v=" + url.QueryEscape(a.Picture.Id)
+	return "/api/agents/" + url.PathEscape(agentID) + "/picture?v=" + url.QueryEscape(pictureID)
 }
 
 func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	var picture *pb.Picture
-	for _, a := range s.known {
-		if a.ID == r.PathValue("id") {
-			picture = a.picture
-		}
-	}
-	s.mu.Unlock()
-	if picture == nil || !slices.Contains(inlineTypes, picture.Type) {
-		http.NotFound(w, r)
-		return
-	}
-	file, err := os.Open(picture.Path)
+	s.sendPicture(w, r, r.PathValue("id"))
+}
+
+// sendPicture answers with the picture of an agent, or of the user for "".
+func (s *Server) sendPicture(w http.ResponseWriter, r *http.Request, agentID string) {
+	p, err := s.store.Picture(r.Context(), agentID)
 	if err != nil {
-		slog.Error("picture is missing", "agent", r.PathValue("id"), "error", err)
+		slog.Error("read a picture", "agent", agentID, "error", err)
+		respondError(w, http.StatusInternalServerError, "could not read the picture")
+		return
+	}
+	if p == nil || len(p.Data) == 0 || !slices.Contains(inlineTypes, p.Type) {
 		http.NotFound(w, r)
 		return
 	}
-	defer file.Close()
-	servePicture(w, r, picture.Id, picture.Type, file)
+	servePicture(w, r, p.ID, p.Type, bytes.NewReader(p.Data))
 }
 
 func servePicture(w http.ResponseWriter, r *http.Request, id, mediaType string, content io.ReadSeeker) {
@@ -79,6 +75,8 @@ func readPicture(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return data, true
 }
 
+// putPicture goes through agentd, like agentctl picture, so that the latest change
+// wins. The profile gets its copy from there.
 func (s *Server) putPicture(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !s.isKnown(id) {
@@ -90,36 +88,76 @@ func (s *Server) putPicture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.agents.SetPicture(r.Context(), &pb.SetPictureRequest{AgentId: id, Picture: &pb.SetPictureRequest_Data{Data: data}})
-	respondAgent(w, resp.GetAgent(), err)
+	s.respondAgent(w, resp.GetAgent(), err)
 }
 
 func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !fromOperator(w, r) {
+		return
+	}
 	if !s.isKnown(id) {
 		respondError(w, http.StatusNotFound, "unknown agent")
 		return
 	}
 	var body struct {
+		Name        *string  `json:"name"`
 		Personality *string  `json:"personality"`
 		BudgetUSD   *float64 `json:"budgetUsd"`
 		ResetSpent  bool     `json:"resetSpent"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body); err != nil || body.Personality == nil && body.BudgetUSD == nil && !body.ResetSpent {
-		respondError(w, http.StatusBadRequest, "send JSON with a personality, a budgetUsd in dollars or resetSpent")
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body)
+	forAgentd := body.Name != nil || body.BudgetUSD != nil || body.ResetSpent
+	if err != nil || body.Personality == nil && !forAgentd {
+		respondError(w, http.StatusBadRequest, "send JSON with a name, a personality, a budgetUsd in dollars or resetSpent")
 		return
 	}
-	resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Personality: body.Personality, BudgetUsd: body.BudgetUSD, ResetSpent: body.ResetSpent})
-	respondAgent(w, resp.GetAgent(), err)
+	change := profileChange{Personality: body.Personality}
+	if err := change.check(); err != nil {
+		respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var changed *pb.Agent
+	if forAgentd {
+		resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Name: body.Name, BudgetUsd: body.BudgetUSD, ResetSpent: body.ResetSpent})
+		if err != nil {
+			s.respondAgent(w, nil, err)
+			return
+		}
+		changed = resp.Agent
+	}
+	if body.Personality != nil {
+		if _, err := s.changeProfile(r.Context(), id, change); err != nil {
+			respondProfileError(w, err)
+			return
+		}
+	}
+	if changed != nil {
+		s.respondAgent(w, changed, nil)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.known {
+		if a.ID == id {
+			respond(w, http.StatusOK, a)
+		}
+	}
 }
 
-// respondAgent answers a change. The new state also reaches every browser as an
-// event from agentd.
-func respondAgent(w http.ResponseWriter, a *pb.Agent, err error) {
+// respondAgent answers a change in agentd. The new state also reaches every browser
+// as an event from agentd.
+func (s *Server) respondAgent(w http.ResponseWriter, a *pb.Agent, err error) {
 	switch status.Code(err) {
 	case codes.OK:
-		respond(w, http.StatusOK, toAgent(a))
+		s.mu.Lock()
+		agent, _ := s.adopt(a)
+		s.mu.Unlock()
+		respond(w, http.StatusOK, agent)
 	case codes.InvalidArgument:
 		respondError(w, http.StatusBadRequest, status.Convert(err).Message())
+	case codes.AlreadyExists:
+		respondError(w, http.StatusConflict, status.Convert(err).Message())
 	case codes.NotFound:
 		respondError(w, http.StatusNotFound, "unknown agent")
 	default:

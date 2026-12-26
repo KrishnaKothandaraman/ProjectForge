@@ -36,7 +36,7 @@ type Harness struct {
 }
 
 func (h *Harness) Info() harness.Info {
-	return harness.Info{Steering: true, Resume: true, ReportsReads: true}
+	return harness.Info{Steering: true, Resume: true, ReportsReads: true, Compaction: true}
 }
 
 func (h *Harness) args(opts harness.Options, sessionID string) []string {
@@ -144,9 +144,11 @@ type session struct {
 	closing  bool
 	wake     chan struct{}
 	messages map[string]string // Claude's message UUID to ours
+	compact  string            // UUID of the last /compact
 
 	// Used only by read.
 	inTurn        bool
+	command       *command // The /compact that is running.
 	cost          float64
 	sessionModel  string // May have a suffix that callModel lacks.
 	callModel     string // Of the last model call.
@@ -194,6 +196,23 @@ func (s *session) Send(id, text string) error {
 	return s.enqueue(map[string]any{
 		"type": "user", "uuid": ref,
 		"message": map[string]any{"role": "user", "content": text},
+	})
+}
+
+// command is a /compact, which Claude Code runs between turns, but reports much
+// like a turn.
+type command struct {
+	compacted bool
+	said      string // Its error message, if it failed.
+}
+
+func (s *session) Compact() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compact = uuid.NewString()
+	return s.enqueue(map[string]any{
+		"type": "user", "uuid": s.compact,
+		"message": map[string]any{"role": "user", "content": "/compact"},
 	})
 }
 
@@ -275,6 +294,11 @@ type line struct {
 	IsReplay        bool    `json:"isReplay"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	Model           string  `json:"model"`
+	CommandUUID     string  `json:"command_uuid"`
+	State           string  `json:"state"`
+	Status          string  `json:"status"`
+	CompactResult   string  `json:"compact_result"`
+	CompactError    string  `json:"compact_error"`
 	Message         struct {
 		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
@@ -327,13 +351,45 @@ func (s *session) handle(data []byte) {
 	case l.Type == "system" && l.Subtype == "init":
 		s.sessionModel = l.Model
 		s.events <- harness.SessionStarted{ID: l.SessionID}
-		s.startTurn()
+		if s.command == nil {
+			s.startTurn()
+		}
+	case l.Type == "command_lifecycle" && l.State == "started":
+		s.mu.Lock()
+		if l.CommandUUID == s.compact {
+			s.command = &command{}
+		}
+		s.mu.Unlock()
+	case l.Type == "system" && l.Subtype == "status" && l.Status == "compacting":
+		s.events <- harness.CompactionStarted{}
+	case l.Type == "system" && l.Subtype == "status" && l.CompactResult != "":
+		switch {
+		case s.command != nil: // Ends with a result.
+			s.command.said = l.CompactError
+		case l.CompactResult == "success":
+			s.events <- harness.CompactionEnded{}
+		default:
+			s.events <- harness.CompactionEnded{Error: cmp.Or(l.CompactError, l.CompactResult)}
+		}
 	case l.Type == "system" && l.Subtype == "compact_boundary":
 		s.contextTokens = 0
+		if s.command != nil {
+			s.command.compacted = true
+		}
 		s.events <- harness.Compacted{}
+		s.control("get_context_usage")
 	case l.Type == "control_response":
 		if limits := parseLimits(l.Response.Response); limits != nil {
 			s.events <- harness.LimitsReported{Limits: limits}
+		}
+		var context struct {
+			TotalTokens int64 `json:"totalTokens"`
+		}
+		json.Unmarshal(l.Response.Response, &context)
+		// A model call since then has given the exact size.
+		if context.TotalTokens > 0 && s.contextTokens == 0 {
+			s.contextTokens = context.TotalTokens
+			s.events <- harness.ContextUsed{Tokens: context.TotalTokens}
 		}
 	case l.IsReplay:
 		s.mu.Lock()
@@ -346,6 +402,14 @@ func (s *session) handle(data []byte) {
 		}
 	case l.ParentToolUseID != nil:
 		// Output of Claude Code's own subagents.
+	case s.command != nil && l.Type == "assistant":
+		var blocks []block
+		json.Unmarshal(l.Message.Content, &blocks)
+		for _, b := range blocks {
+			s.command.said = cmp.Or(b.Text, s.command.said)
+		}
+	case s.command != nil && l.Type == "result":
+		s.endCommand(l)
 	case l.Type == "assistant" || l.Type == "user":
 		s.called(l)
 		s.content(l.Type, l.Message.Content)
@@ -511,20 +575,31 @@ func resultText(raw json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-func (s *session) endTurn(l line) {
-	s.inTurn = false
+func (s *session) endCommand(l line) {
+	ended := harness.CompactionEnded{Usage: s.usage(l)}
+	if !s.command.compacted {
+		ended.Error = cmp.Or(strings.TrimPrefix(s.command.said, "Error: "), strings.Join(l.Errors, "\n"), l.Result, "Claude Code did not compact")
+	}
+	s.command = nil
+	s.events <- ended
+	s.askLimits()
+}
+
+// usage is what a turn or a command used.
+func (s *session) usage(l line) *pb.Usage {
 	// The reported cost is the session's total, across resumes.
 	delta := l.TotalCostUSD - s.cost
 	if delta < 0 {
 		delta = l.TotalCostUSD
 	}
 	s.cost = l.TotalCostUSD
+	return &pb.Usage{InputTokens: l.Usage.context(), OutputTokens: l.Usage.Output, CostUsd: delta}
+}
+
+func (s *session) endTurn(l line) {
+	s.inTurn = false
 	ended := harness.TurnEnded{
-		Usage: &pb.Usage{
-			InputTokens:  l.Usage.context(),
-			OutputTokens: l.Usage.Output,
-			CostUsd:      delta,
-		},
+		Usage:       s.usage(l),
 		BudgetSpent: l.Subtype == "error_max_budget_usd",
 	}
 	switch {

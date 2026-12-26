@@ -64,6 +64,7 @@ func Serve(ctx context.Context, cfg Config, socket, database string, ready func(
 	server := grpc.NewServer()
 	pb.RegisterAgentServiceServer(server, daemon)
 	pb.RegisterSessionServiceServer(server, daemon)
+	pb.RegisterScheduleServiceServer(server, daemon)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)

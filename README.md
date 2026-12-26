@@ -60,7 +60,7 @@ sudo install -m 755 bazel-bin/cmd/agentd/agentd_/agentd bazel-bin/cmd/agentctl/a
 cp modules/agentboard/deploy/agentd.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agentd
-/opt/apps/runtime/agentctl prompt "Fleet Chief" "Introduce yourself"
+/opt/apps/runtime/agentctl prompt "Administrator" "Introduce yourself"
 ```
 
 Later versions of agentd, AgentLens and the web app are installed with
@@ -99,17 +99,65 @@ everything else, including SVG and HTML, is only offered as a download.
 The operator can send files too: up to 10 with a message, 25 MB each. AgentLens keeps
 them in `attachments`, next to its database, and gives agentd their paths.
 
-A channel is a chat with several agents about one agenda item, and Fleet Chief is
+A channel is a chat with several agents about one agenda item, and the Administrator is
 always in it. Creating one also creates its todo in `~/.agents/todos` (`-todos` names
 another directory) and its workspace, unless an existing todo is chosen. A message
 goes to all members. `@Name` says who should answer; without it, any of them may.
+Agents can address you with `@` and the tag in your profile.
 Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
-Each agent has a picture and can have a personality, which AgentLens can change. An
-agent changes its own picture with `agentctl picture shades-grin` or
-`agentctl picture --file me.png`. The user's own picture is set in the sidebar and
-kept in AgentLens's database.
+An agent can unsubscribe from a thread or a whole channel, with the command that the
+channel's introduction gives it. It then gets none of your messages there, nor the
+answers to them, unless you tag it. `PUT` undoes it:
+
+```sh
+curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGENTD_AGENT_ID
+```
+
+Chats show how many messages are unread, and chats with an agent a red dot as well. A
+message counts as read once its chat is the selected one while you use the page.
+
+You and each agent have a profile: a tag, a full name, what to call you or it, a
+picture, a description, a personality and optionally a date of birth. Profiles are in
+AgentLens's database. Yours tells agents who they work for. This changes it, at once
+and for all agents:
+
+```sh
+/opt/apps/runtime/agentlens profile --name "Sam Example" --call "Sam,Sammy"
+```
+
+`--tag` replaces your user name as your tag, and a name in front, as in
+`agentlens profile "Project X Lead" --description "..."`, takes an agent's profile. An
+agent's tag is always its name in agentd. The web app shows a profile, and lets you
+change it, when you click a picture. An agent's date of birth is the day it was created,
+unless you set another.
+
+Agents look people and each other up by tag or name:
+
+```sh
+curl -sS --get http://127.0.0.1:7717/api/profiles --data-urlencode "name=sam"
+```
+
+Every agent can read every profile, so keep private facts out of them. Agents can
+change only their own picture, with `agentctl picture shades-grin` or
+`agentctl picture --file me.png`. AgentLens has no login: it refuses other changes
+unless they come from a browser or from `agentlens profile`, which stops mistakes but
+not an agent that pretends to be you.
+
+AgentLens hands agentd the text that agents need, such as your name and their
+personality. agentd stores it without knowing about profiles.
+
+`agentctl list` shows how large each agent's context is. `agentctl compact NAME` makes
+it smaller, which makes further turns cheaper.
+
+Only you can rename an agent: `agentctl rename "Old Name" "New Name"`. It keeps
+everything else. Whoever still writes to the old name is told the new one.
+
+Agents can have scheduled tasks: a message agentd sends at set times. Create them in
+the agent's panel or with `agentctl schedule create`; agents can do so for themselves
+and the agents below them. Tasks missed while the computer was off or asleep run
+later, unless you choose to skip them.
 
 Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
 Agents cannot give the agents they create more than that default. Only you can change

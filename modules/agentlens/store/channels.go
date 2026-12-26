@@ -96,11 +96,12 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	return channels, rows.Err()
 }
 
-// Reached returns the agents that have been sent a message of ours in a
-// conversation.
-func (s *Store) Reached(ctx context.Context, conversation string) ([]string, error) {
+// Reached returns the agents that have been sent a message of ours in a channel
+// since it needed explaining.
+func (s *Store) Reached(ctx context.Context, channel string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT deliveries.agent_id FROM deliveries
-		JOIN messages ON messages.id = message WHERE conversation = ?`, conversation)
+		JOIN messages ON messages.id = message JOIN channels ON channels.id = conversation
+		WHERE channels.id = ? AND number > introduced`, channel)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +143,7 @@ func setDelivery(ctx context.Context, tx *sql.Tx, e Event) (*Message, error) {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO deliveries VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT DO UPDATE SET status = excluded.status, error = excluded.error`,
+		ON CONFLICT DO UPDATE SET agent_name = excluded.agent_name, status = excluded.status, error = excluded.error`,
 		id, e.Recipient.AgentID, e.Recipient.Name, e.Status, e.Error); err != nil {
 		return nil, err
 	}

@@ -109,6 +109,26 @@ var upgrades = []string{
 		status TEXT NOT NULL, error TEXT NOT NULL, PRIMARY KEY (message, agent_id));`,
 	// The user's own picture, in at most one row.
 	`CREATE TABLE my_picture (one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);`,
+	// How far the user has read each conversation. So far, all of it.
+	`CREATE TABLE reading (conversation TEXT PRIMARY KEY, read INTEGER NOT NULL);
+	INSERT INTO reading SELECT conversation, MAX(number) FROM messages GROUP BY conversation;`,
+	// The number of the last message before agents need a channel explained, again.
+	// This time they learn the user's name.
+	`ALTER TABLE channels ADD COLUMN introduced INTEGER NOT NULL DEFAULT 0;
+	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
+	// Agents that do not want a thread, by its first message, or a channel. All
+	// need channels explained again, to learn that they can choose this.
+	`CREATE TABLE unsubscribed (conversation TEXT NOT NULL, agent_id TEXT NOT NULL, PRIMARY KEY (conversation, agent_id));
+	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
+	// Profiles of the user, whose agent_id is empty, and of agents. call_names is a
+	// JSON list. The user's picture moves here; agents' come from agentd.
+	`CREATE TABLE profiles (agent_id TEXT PRIMARY KEY, tag TEXT NOT NULL, name TEXT NOT NULL, call_names TEXT NOT NULL,
+		description TEXT NOT NULL, personality TEXT NOT NULL,
+		picture_id TEXT NOT NULL DEFAULT '', picture_type TEXT NOT NULL DEFAULT '', picture BLOB);
+	INSERT INTO profiles (agent_id, tag, name, call_names, description, personality) VALUES ('', '', '', '[]', '', '');
+	UPDATE profiles SET (picture_id, picture_type, picture) = (SELECT id, type, data FROM my_picture) WHERE EXISTS (SELECT 1 FROM my_picture);
+	DROP TABLE my_picture;`,
+	`ALTER TABLE profiles ADD COLUMN birth_date TEXT NOT NULL DEFAULT '';`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

@@ -16,7 +16,8 @@ import (
 
 // Config is agentd's configuration file. Every field is optional.
 type Config struct {
-	// Chief is the name of the root agent.
+	// Chief is the name that the root agent gets when agentd creates it, at first
+	// start. UpdateAgent changes it later.
 	Chief string `json:"chief"`
 	// Cwd is the root agent's working directory.
 	Cwd            string `json:"cwd"`
@@ -29,6 +30,10 @@ type Config struct {
 	AutoCompactTokens int64                    `json:"auto_compact_tokens"`
 	IdleTimeout       Duration                 `json:"idle_timeout"`
 	Harnesses         map[string]HarnessConfig `json:"harnesses"`
+	// For tests: the clock that decides when scheduled tasks are due, and how often
+	// to look at it.
+	Clock     func() time.Time `json:"-"`
+	ClockTick time.Duration    `json:"-"`
 }
 
 type HarnessConfig struct {
@@ -37,7 +42,7 @@ type HarnessConfig struct {
 	Command        []string `json:"command"`
 	PermissionMode string   `json:"permission_mode"`
 	// SpawnModel is for agents spawned without a model. Default: sonnet for
-	// claude. The Fleet Chief uses the CLI's own default instead.
+	// claude. The root agent uses the CLI's own default instead.
 	SpawnModel string `json:"spawn_model"`
 }
 
@@ -57,7 +62,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 func DefaultConfig() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
-		Chief:             "Fleet Chief",
+		Chief:             "Administrator",
 		Cwd:               home,
 		DefaultHarness:    "claude",
 		Instructions:      defaultInstructions,
@@ -67,6 +72,8 @@ func DefaultConfig() Config {
 		AutoCompactTokens: 200_000,
 		IdleTimeout:       Duration(10 * time.Minute),
 		Harnesses:         map[string]HarnessConfig{"claude": {Type: "claude"}},
+		Clock:             time.Now,
+		ClockTick:         time.Second,
 	}
 }
 

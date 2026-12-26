@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -28,22 +29,34 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "profile" {
+		if err := profile(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentlens:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	home, _ := os.UserHomeDir()
 	port := flag.Int("port", 7717, "port on 127.0.0.1")
 	socket := flag.String("agentd", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "agentboard", "agentd.sock"), "agentd's unix socket")
 	database := flag.String("db", filepath.Join(home, ".agents", "agentlens", "agentlens.db"), "SQLite database")
 	app := flag.String("web", "/opt/apps/runtime/agentlens-web", "directory with the built web app")
 	agendas := flag.String("todos", "", "directory with the todos, next to their workspaces (default ~/.agents/todos)")
+	login := ""
+	if u, err := user.Current(); err == nil {
+		login = u.Username
+	}
+	name := flag.String("user", login, "what agents address you with, after @, unless your profile has a tag")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx, *port, *socket, *database, *app, *agendas); err != nil {
+	if err := run(ctx, *port, *socket, *database, *app, *agendas, *name); err != nil {
 		slog.Error("agentlens failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, port int, socket, database, app, agendas string) error {
+func run(ctx context.Context, port int, socket, database, app, agendas, name string) error {
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return err
@@ -66,7 +79,8 @@ func run(ctx context.Context, port int, socket, database, app, agendas string) e
 	}
 	defer conn.Close()
 
-	s := server.New(ctx, st, pb.NewAgentServiceClient(conn), os.DirFS(app), todos.At(agendas))
+	s := server.New(ctx, st, pb.NewAgentServiceClient(conn), pb.NewScheduleServiceClient(conn), os.DirFS(app), todos.At(agendas), name)
+	s.URL = "http://" + listener.Addr().String()
 	var tasks sync.WaitGroup
 	tasks.Go(func() { s.Run(ctx) })
 	web := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -76,7 +90,7 @@ func run(ctx context.Context, port int, socket, database, app, agendas string) e
 		defer cancel()
 		web.Shutdown(stop)
 	})
-	slog.Info("agentlens is ready", "url", "http://"+listener.Addr().String())
+	slog.Info("agentlens is ready", "url", s.URL)
 	if err := web.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

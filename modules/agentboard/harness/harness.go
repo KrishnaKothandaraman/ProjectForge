@@ -20,6 +20,8 @@ type Info struct {
 	Resume   bool
 	// ReportsReads means the session emits MessageRead.
 	ReportsReads bool
+	// Compaction means Compact works.
+	Compaction bool
 }
 
 type Options struct {
@@ -41,6 +43,9 @@ type Options struct {
 type Session interface {
 	// Send hands over a message without waiting for it to be read.
 	Send(id, text string) error
+	// Compact shrinks the context once the current turn has ended. It is not a turn,
+	// but ends with a CompactionEnded.
+	Compact() error
 	// Interrupt ends the current turn and keeps the session usable.
 	Interrupt() error
 	// Close lets the process exit until ctx ends, then kills it.
@@ -70,8 +75,17 @@ type (
 		ID, Output string
 		Failed     bool
 	}
+	// CompactionStarted also reports a compaction that the harness decided on.
+	CompactionStarted struct{}
 	// Compacted means the context shrank to a size that is not known yet.
 	Compacted struct{}
+	// CompactionEnded comes after Compacted, or without it on failure.
+	CompactionEnded struct {
+		// Error is empty on success.
+		Error string
+		// Usage is nil if the compaction belongs to a turn, which then includes it.
+		Usage *pb.Usage
+	}
 	// ContextUsed reports the context's size. Zero means no news.
 	ContextUsed struct {
 		Tokens int64 // At the last model call.
@@ -89,14 +103,16 @@ type (
 	}
 )
 
-func (SessionStarted) event() {}
-func (TurnStarted) event()    {}
-func (MessageRead) event()    {}
-func (Text) event()           {}
-func (Thought) event()        {}
-func (ToolCall) event()       {}
-func (ToolResult) event()     {}
-func (Compacted) event()      {}
-func (ContextUsed) event()    {}
-func (LimitsReported) event() {}
-func (TurnEnded) event()      {}
+func (SessionStarted) event()    {}
+func (TurnStarted) event()       {}
+func (MessageRead) event()       {}
+func (Text) event()              {}
+func (Thought) event()           {}
+func (ToolCall) event()          {}
+func (ToolResult) event()        {}
+func (CompactionStarted) event() {}
+func (Compacted) event()         {}
+func (CompactionEnded) event()   {}
+func (ContextUsed) event()       {}
+func (LimitsReported) event()    {}
+func (TurnEnded) event()         {}

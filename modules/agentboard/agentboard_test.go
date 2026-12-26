@@ -68,14 +68,15 @@ var wait = func() time.Duration {
 }()
 
 type env struct {
-	t        *testing.T
-	ctx      context.Context
-	dir      string
-	cfg      agentd.Config
-	agents   pb.AgentServiceClient
-	sessions pb.SessionServiceClient
-	chief    *pb.Agent
-	stop     func()
+	t         *testing.T
+	ctx       context.Context
+	dir       string
+	cfg       agentd.Config
+	agents    pb.AgentServiceClient
+	sessions  pb.SessionServiceClient
+	schedules pb.ScheduleServiceClient
+	chief     *pb.Agent
+	stop      func()
 }
 
 func start(t *testing.T, configure ...func(*agentd.Config)) *env {
@@ -102,7 +103,7 @@ func start(t *testing.T, configure ...func(*agentd.Config)) *env {
 	e.ctx = ctx
 	e.serve()
 	t.Cleanup(func() { e.stop() })
-	e.chief = e.byName("Fleet Chief")
+	e.chief = e.byName("Administrator")
 	return e
 }
 
@@ -125,7 +126,7 @@ func (e *env) serve() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	e.agents, e.sessions = pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn)
+	e.agents, e.sessions, e.schedules = pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn), pb.NewScheduleServiceClient(conn)
 	stopped := false
 	e.stop = func() {
 		if stopped {
@@ -318,7 +319,7 @@ func TestAgentsTalkToEachOther(t *testing.T) {
 	meta, _ := structpb.NewStruct(map[string]any{"channel": "c1"})
 	resp, err := e.agents.SendMessage(e.ctx, &pb.SendMessageRequest{
 		RecipientAgentIds: []string{e.chief.Id}, Client: "agentlens", Context: "#fire", Metadata: meta,
-		Text: "@Fleet Chief ask the lead\n" +
+		Text: "@Administrator ask the lead\n" +
 			`!sh printf '%s\n' "Where are you blocked?" '!sh agentctl reply $MSG_ID "on the tests"' | agentctl send --to "agent lead" -` + "\n" +
 			`!sh agentctl reply $MSG_ID "asking now"`,
 	})
@@ -883,11 +884,25 @@ func TestContextAndLimits(t *testing.T) {
 		return slices.Contains(seen, 43)
 	})
 	// 0 is what each fresh process reports.
-	if !slices.Equal(seen, []float64{0, 42, 0, 43}) {
+	if !slices.Equal(slices.Compact(seen), []float64{0, 42, 0, 43}) {
 		t.Errorf("limits in events = %v", seen)
 	}
+	// A new agentd still knows them, and when they were read.
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	e.stop()
+	db, err := store.Open(e.database())
+	e.check(err)
+	before, err := db.AccountLimits(e.ctx)
+	e.check(err)
+	e.check(db.Close())
+	e.serve()
+	resp, err := e.agents.GetAccountLimits(e.ctx, &pb.GetAccountLimitsRequest{})
+	e.check(err)
+	if got := resp.Limits; !proto.Equal(got, before) || got.Limits[0].UsedPercent != 43 || time.Since(got.Limits[0].ReadTime.AsTime()) > wait {
+		t.Errorf("limits after a restart = %v, want %v", got, before)
+	}
 
-	context(e.chief, "!compact", 0, 1_000_000)
+	context(e.chief, "!compact", 2_600, 1_000_000)
 	context(e.chief, "!context 9000", 9_000, 1_000_000)
 	first := e.get(e.chief).CurrentSessionId
 	resume := func() {
@@ -896,7 +911,7 @@ func TestContextAndLimits(t *testing.T) {
 	}
 	resume()
 	context(e.chief, "", 9_000, 1_000_000)
-	_, err := e.sessions.NewSession(e.ctx, &pb.NewSessionRequest{AgentId: e.chief.Id})
+	_, err = e.sessions.NewSession(e.ctx, &pb.NewSessionRequest{AgentId: e.chief.Id})
 	e.check(err)
 	context(e.chief, "", 0, 1_000_000)
 	context(e.chief, "!context 100", 100, 1_000_000)
@@ -1144,6 +1159,118 @@ func (e *env) pid(a *pb.Agent) string {
 	return string(pid)
 }
 
+func TestRename(t *testing.T) {
+	e := start(t)
+	rename := func(ctx context.Context, a *pb.Agent, name string) error {
+		_, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, Name: &name})
+		return err
+	}
+	instructions := func(a *pb.Agent) string {
+		file := filepath.Join(e.dir, "instructions")
+		_, _, err := e.prompt(a, "!sh tr '\\0' ' ' < /proc/$PPID/cmdline > "+file)
+		e.check(err)
+		text, err := os.ReadFile(file)
+		e.check(err)
+		return string(text)
+	}
+	envelope := func(a *pb.Agent) string {
+		file := filepath.Join(e.dir, "envelope")
+		m := e.send("!sh printenv MSG > "+file, a)
+		e.untilDelivery(m, pb.DeliveryState_DELIVERY_STATE_READ)
+		e.untilState(a, pb.AgentState_AGENT_STATE_IDLE)
+		text, err := os.ReadFile(file)
+		e.check(err)
+		return string(text)
+	}
+	lead := e.spawn(e.ctx, "Lead", nil)
+	other := e.spawn(e.ctx, "Other", nil)
+	helper := e.spawn(e.as(lead), "Helper", nil)
+	for _, a := range []*pb.Agent{e.chief, lead, other, helper} {
+		instructions(a)
+	}
+
+	e.code(rename(e.as(e.chief), lead, "Mine"), codes.PermissionDenied)
+	e.code(rename(e.as(lead), lead, "Mine"), codes.PermissionDenied)
+	e.code(rename(e.ctx, lead, "OTHER"), codes.AlreadyExists)
+	for _, bad := range []string{"", " ", "@Lead", "A, B", "two\nlines", strings.Repeat("é", 101)} {
+		e.code(rename(e.ctx, lead, bad), codes.InvalidArgument)
+		_, err := e.agents.SpawnAgent(e.ctx, &pb.SpawnAgentRequest{Name: bad})
+		e.code(err, codes.InvalidArgument)
+	}
+	if got := e.get(lead); got.Name != "Lead" || len(got.FormerNames) != 0 {
+		t.Fatalf("after refused changes: %v", got)
+	}
+
+	// Nothing else changes, and nobody else starts a turn or a new process.
+	before, pid, turns := e.get(e.chief), e.pid(other), e.lastSequence()
+	e.check(rename(e.ctx, e.chief, " Boss "))
+	want := proto.Clone(before).(*pb.Agent)
+	want.Name, want.FormerNames = "Boss", []string{"Administrator"}
+	if got := e.get(e.chief); !proto.Equal(got, want) {
+		t.Errorf("renamed = %v, want %v", got, want)
+	}
+	if text := instructions(e.chief); !strings.Contains(text, `You are "Boss"`) {
+		t.Errorf("instructions = %s", text)
+	}
+	caused := 0
+	e.watch(&pb.WatchEventsRequest{AfterSequence: turns}, func(ev *pb.Event) bool {
+		if ev.GetMessageCreated() == nil && ev.GetAccountLimitsChanged() == nil {
+			caused++
+		}
+		return ev.GetMessageCreated() != nil // The prompt for the instructions.
+	})
+	if caused != 1 {
+		t.Errorf("renaming caused %d events, want 1", caused)
+	}
+
+	// A loaded agent learns the name once, with a message it gets anyway.
+	const note = `(Agent "Administrator" is now called "Boss".)`
+	if sent := envelope(other); !strings.Contains(sent, note) {
+		t.Errorf("first message = %q", sent)
+	}
+	if sent := envelope(other); strings.Contains(sent, note) {
+		t.Errorf("second message = %q", sent)
+	}
+	if now := e.pid(other); now != pid {
+		t.Errorf("process %s was replaced by %s", pid, now)
+	}
+
+	// A running turn goes on. The next one has the new name.
+	busy := e.send("!sh sleep 0.5\n!say finished", lead)
+	e.untilDelivery(busy, pb.DeliveryState_DELIVERY_STATE_READ)
+	e.check(rename(e.ctx, lead, "Captain"))
+	e.watch(&pb.WatchEventsRequest{IncludeSessionUpdates: true}, func(ev *pb.Event) bool {
+		return ev.GetSessionUpdate().GetAgentMessageChunk().GetText() == "finished"
+	})
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if text := instructions(lead); !strings.Contains(text, `You are "Captain"`) {
+		t.Errorf("instructions = %s", text)
+	}
+
+	// The configured name still is the old one, but there is no second chief.
+	e.stop()
+	e.serve()
+	resp, err := e.agents.ListAgents(e.ctx, &pb.ListAgentsRequest{})
+	e.check(err)
+	if len(resp.Agents) != 4 || resp.Agents[0].Id != e.chief.Id || resp.Agents[0].Name != "Boss" {
+		t.Errorf("after a restart: %v", resp.Agents)
+	}
+	if text := instructions(helper); !strings.Contains(text, `created you, is "Captain"`) || !strings.Contains(text, note) {
+		t.Errorf("instructions = %s", text)
+	}
+
+	// A former name is free again. It then means its new owner.
+	e.spawn(e.ctx, "Administrator", nil)
+	if a := e.byName("Administrator"); a.Id == e.chief.Id {
+		t.Error("the former name still finds the old agent")
+	}
+	e.check(rename(e.ctx, lead, "captain"))
+	e.check(rename(e.ctx, lead, "Lead"))
+	if got := e.get(lead).FormerNames; !slices.Equal(got, []string{"captain"}) {
+		t.Errorf("former names = %q", got)
+	}
+}
+
 func TestPersonality(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -1189,6 +1316,62 @@ func TestPersonality(t *testing.T) {
 	set(e.ctx, &pb.Agent{Id: "nope"}, "x", codes.NotFound)
 	set(e.ctx, lead, strings.Repeat("é", 10_000), codes.OK)
 	set(e.ctx, lead, strings.Repeat("é", 10_001), codes.InvalidArgument)
+}
+
+func TestInstructions(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", nil)
+	set := func(ctx context.Context, text string, want codes.Code) {
+		t.Helper()
+		_, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: lead.Id, ExtraInstructions: &text})
+		e.code(err, want)
+	}
+	share := func(ctx context.Context, text string, want codes.Code) {
+		t.Helper()
+		_, err := e.agents.SetSharedInstructions(ctx, &pb.SetSharedInstructionsRequest{Text: text})
+		e.code(err, want)
+	}
+	// Each change reaches an idle agent with its next message, and nothing else
+	// starts a new process.
+	last := e.pid(lead)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	restarted := func(want bool) {
+		t.Helper()
+		pid := e.pid(lead)
+		e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+		if (pid != last) != want {
+			t.Errorf("new process = %v, want %v", pid != last, want)
+		}
+		last = pid
+	}
+	if e.get(lead).ExtraInstructions != nil {
+		t.Error("a new agent has extra instructions")
+	}
+	set(e.ctx, "", codes.OK)
+	if e.get(lead).ExtraInstructions == nil {
+		t.Error("empty instructions do not count as set")
+	}
+	restarted(true)
+	set(e.ctx, " Be brief. ", codes.OK)
+	if got := e.get(lead).GetExtraInstructions(); got != "Be brief." {
+		t.Errorf("extra instructions = %q", got)
+	}
+	restarted(true)
+	set(e.ctx, "Be brief.", codes.OK)
+	restarted(false)
+	share(e.ctx, "For all.", codes.OK)
+	restarted(true)
+	share(e.ctx, " For all.", codes.OK)
+	restarted(false)
+
+	long := strings.Repeat("é", 50_001)
+	set(e.ctx, long, codes.InvalidArgument)
+	share(e.ctx, long, codes.InvalidArgument)
+	for _, agent := range []*pb.Agent{lead, e.chief} {
+		set(e.as(agent), "x", codes.PermissionDenied)
+		share(e.as(agent), "x", codes.PermissionDenied)
+	}
 }
 
 func TestPictures(t *testing.T) {
@@ -1483,11 +1666,11 @@ func TestAgentctl(t *testing.T) {
 	run(`Spawned "Project X Lead"`, "spawn", "--name", "Project X Lead", "--cwd", ".", "--budget", "3", "--message", "!say hi")
 	run(`Spawned "Project X Helper"`, "spawn", "--name", "Project X Helper", "--parent", "project x lead", "--description", "helps")
 	out := run("Project X Helper", "list", "--filter", "helps")
-	if !strings.Contains(out, "Project X Lead") || strings.Contains(out, "Fleet Chief") {
+	if !strings.Contains(out, "Project X Lead") || strings.Contains(out, "Administrator") {
 		t.Errorf("list:\n%s", out)
 	}
-	run(`"name": "Fleet Chief"`, "list", "--json")
-	id := strings.Fields(run("Sent m_", "send", "--to", "Fleet Chief,@Project X Helper", "--context", "#x", "-"))[1]
+	run(`"name": "Administrator"`, "list", "--json")
+	id := strings.Fields(run("Sent m_", "send", "--to", "Administrator,@Project X Helper", "--context", "#x", "-"))[1]
 	run("from stdin", "show", id)
 	run("Sent m_", "reply", id, "answer")
 	run("changed the picture of Project X Lead", "picture", "--agent", "Project X Lead", "shades-grin")
@@ -1508,14 +1691,18 @@ func TestAgentctl(t *testing.T) {
 	if out := run(`"name": "shot.png"`, "show", sent); strings.Count(out, `"shot.png"`) != 2 {
 		t.Errorf("show:\n%s", out)
 	}
-	run("Sent m_", "send", "--to", "Fleet Chief", "--file", "shot.png", "look")
-	fail(1, "no file", "send", "--to", "Fleet Chief", "--file", "missing.png", "look")
-	run("[Bash] echo hi\nhello\n[turn ended: error oops]", "prompt", "Fleet Chief", "!sh echo hi\n!say hello\n!error oops")
-	run("", "cancel", "Fleet Chief")
+	run("Sent m_", "send", "--to", "Administrator", "--file", "shot.png", "look")
+	fail(1, "no file", "send", "--to", "Administrator", "--file", "missing.png", "look")
+	run("[Bash] echo hi\nhello\n[turn ended: error oops]", "prompt", "Administrator", "!sh echo hi\n!say hello\n!error oops")
+	run("", "cancel", "Administrator")
 	run("Stopped 2 agent(s)", "stop", "Project X Lead", "--grace", "1s")
 	run("Resumed", "resume", "--budget", "9", "--context-window", "250000", "Project X Lead")
 	run("whole budget of $9.00 again", "reset-budget", "Project X Lead")
-	run("Deleted 2 agent(s)", "delete", "Project X Lead")
+	run(`"Project X Lead" is now called "Project Y Lead"`, "rename", "Project X Lead", "Project Y Lead")
+	fail(1, `it is now called "Project Y Lead"`, "send", "--to", "Project X Lead", "x")
+	fail(1, "already exists", "rename", "Project Y Lead", "administrator")
+	run("Project Y Lead", "list", "--filter", "project x lead")
+	run("Deleted 2 agent(s)", "delete", "Project Y Lead")
 
 	fail(2, "Usage")
 	fail(2, "unknown command", "dance")
@@ -1525,15 +1712,15 @@ func TestAgentctl(t *testing.T) {
 	fail(1, "no agent named", "spawn", "--name", "x", "--parent", "Nobody")
 	fail(1, "name is required", "spawn")
 	fail(1, "no agent named", "send", "--to", "Nobody", "x")
-	fail(1, "text is required", "send", "--to", "Fleet Chief", " ")
+	fail(1, "text is required", "send", "--to", "Administrator", " ")
 	fail(1, "no message", "reply", "nope", "x")
 	fail(1, "no message", "show", "nope")
-	fail(1, "text is required", "prompt", "Fleet Chief", " ")
-	fail(1, "cannot be deleted", "delete", "Fleet Chief")
-	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"reset-budget"}, {"delete"}, {"spawn", "x"}} {
+	fail(1, "text is required", "prompt", "Administrator", " ")
+	fail(1, "cannot be deleted", "delete", "Administrator")
+	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"reset-budget"}, {"rename", "x"}, {"delete"}, {"spawn", "x"}} {
 		fail(2, "expected", args...)
 	}
-	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"reset-budget", "Nobody"}, {"delete", "Nobody"}} {
+	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"reset-budget", "Nobody"}, {"rename", "Nobody", "x"}, {"delete", "Nobody"}} {
 		fail(1, "no agent named", args...)
 	}
 	t.Setenv("AGENTD_SOCKET", "/does/not/exist")
@@ -1553,7 +1740,7 @@ func TestAgentctlAttach(t *testing.T) {
 	done := make(chan int, 1)
 	go func() { done <- ctl.Run(e.ctx, []string{"attach", "Lead"}, nil, out, errOut) }()
 	<-errOut.ch // Following.
-	e.send("!say working\n!sh agentctl send --to 'Fleet Chief' news", lead)
+	e.send("!say working\n!sh agentctl send --to 'Administrator' news", lead)
 	var seen string
 	for !strings.Contains(seen, "[sent m_") {
 		select {
@@ -1573,7 +1760,7 @@ func TestAgentctlAttach(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(e.ctx)
-	go func() { done <- ctl.Run(ctx, []string{"attach", "Fleet Chief"}, nil, out, errOut) }()
+	go func() { done <- ctl.Run(ctx, []string{"attach", "Administrator"}, nil, out, errOut) }()
 	<-errOut.ch
 	cancel()
 	if code := <-done; code != 130 {

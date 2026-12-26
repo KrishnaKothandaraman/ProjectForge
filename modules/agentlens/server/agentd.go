@@ -22,6 +22,8 @@ const (
 	metaConversation = "agentlens_conversation"
 	metaMessage      = "agentlens_message"
 	metaThread       = "agentlens_thread"
+
+	metaRun = "agentd_run" // Set by agentd: the run of a scheduled task.
 )
 
 const clientName = "agentlens"
@@ -77,20 +79,30 @@ func (s *Server) follow(ctx context.Context) error {
 	if err != nil && status.Code(err) != codes.Unimplemented { // agentd may be older.
 		return err
 	}
+	schedules, err := s.tasks.ListSchedules(ctx, &pb.ListSchedulesRequest{})
+	if err != nil && status.Code(err) != codes.Unimplemented {
+		return err
+	}
 	s.mu.Lock()
 	s.limits = toLimits(limits.GetLimits())
+	s.schedules = []Schedule{}
+	for _, task := range schedules.GetSchedules() {
+		s.schedules = append(s.schedules, toSchedule(task))
+	}
 	s.mu.Unlock()
 	s.setAgents(list.Agents)
 	s.setConnected(true)
 
-	failed := make(chan error, 3)
+	failed := make(chan error, 4)
 	go func() { failed <- receive(live, func(e *pb.Event) error { s.applyLive(e); return nil }) }()
 	go func() {
 		failed <- receive(messages, func(e *pb.Event) error { return s.applyMessage(ctx, agentd, e) })
 	}()
 	go func() { failed <- s.sendPending(ctx) }()
+	go func() { failed <- s.sendInstructions(ctx) }()
 	err = <-failed
 	cancel()
+	<-failed
 	<-failed
 	<-failed
 	return err
@@ -123,7 +135,10 @@ func (s *Server) sendPending(ctx context.Context) error {
 		for _, m := range pending {
 			req, err := s.address(ctx, m)
 			var resp *pb.SendMessageResponse
-			if err == errNobody {
+			if err == errUnwanted {
+				// agentd never hears of it, so it gets our own ID in place of agentd's.
+				resp, err = &pb.SendMessageResponse{Message: &pb.Message{Id: m.ID}}, nil
+			} else if err == errNobody {
 				err = status.Error(codes.FailedPrecondition, err.Error())
 			} else if err != nil {
 				return err
@@ -195,6 +210,10 @@ func (s *Server) applyMessage(ctx context.Context, agentd string, e *pb.Event) e
 			})
 		}
 		sender := m.Sender.GetAgentId()
+		if conversation == "" && metadata[metaRun].GetStringValue() != "" {
+			// The result of a scheduled task goes to the operator's chat.
+			conversation = sender
+		}
 		if conversation == "" && sender != "" && strings.HasPrefix(m.Context, "#") {
 			// An agent may write to a channel without being asked. It names
 			// the channel in the context.
@@ -248,14 +267,29 @@ func toAgent(a *pb.Agent) Agent {
 	if a.ContextWindow > 0 {
 		compactWindow = min(compactWindow, a.ContextWindow)
 	}
+	var compacting *Compacting
+	if c := a.Compaction; c != nil {
+		compacting = &Compacting{Status: "queued", Since: c.Since.AsTime()}
+		if c.Running {
+			compacting.Status = "running"
+		}
+	}
 	return Agent{
 		ID: a.Id, Name: a.Name, Description: a.Description, ParentID: a.ParentId,
 		State: states[a.State], StateReason: a.StateReason,
 		CostUSD: a.Usage.GetCostUsd(), SpentUSD: a.Usage.GetCostUsd() - a.CostUsdAtReset, BudgetUSD: a.Config.GetBudgetUsd(),
 		Deleted:     a.DeleteTime != nil,
-		Personality: a.Personality, Picture: pictureURL(a), picture: a.Picture,
+		Personality: a.Personality, Picture: pictureURL(a.Id, a.Picture.GetId()), extra: a.ExtraInstructions,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
+		Compacting: compacting, created: createTime(a),
 	}
+}
+
+func createTime(a *pb.Agent) time.Time {
+	if a.CreateTime == nil {
+		return time.Time{}
+	}
+	return a.CreateTime.AsTime()
 }
 
 func toLimits(reported *pb.AccountLimits) []Limit {
@@ -264,6 +298,9 @@ func toLimits(reported *pb.AccountLimits) []Limit {
 		limit := Limit{Name: l.Name, UsedPercent: l.UsedPercent}
 		if l.ResetTime != nil {
 			limit.ResetsAt = new(l.ResetTime.AsTime())
+		}
+		if l.ReadTime != nil { // agentd may be older.
+			limit.ReadAt = new(l.ReadTime.AsTime())
 		}
 		limits = append(limits, limit)
 	}
@@ -275,7 +312,7 @@ func (s *Server) setConnected(connected bool) {
 	defer s.mu.Unlock()
 	if s.connected != connected {
 		s.connected = connected
-		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps, Limits: s.limits})
+		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps, Limits: s.limits, Schedules: s.schedules})
 	}
 }
 
@@ -284,8 +321,13 @@ func (s *Server) setAgents(agents []*pb.Agent) {
 	defer s.mu.Unlock()
 	s.known = nil
 	for _, a := range agents {
-		s.known = append(s.known, toAgent(a))
+		agent, copied := s.adopt(a)
+		s.known = append(s.known, agent)
+		if copied && !agent.Deleted && (agent.extra == nil || *agent.extra != instructions(agent)) {
+			s.outdate(agent.ID)
+		}
 	}
+	s.outdate("") // agentd ignores it if nothing has changed.
 	s.publish(update{Type: "agents", Agents: s.known})
 }
 
@@ -295,7 +337,12 @@ func (s *Server) applyLive(e *pb.Event) {
 	defer s.mu.Unlock()
 	switch k := e.Kind.(type) {
 	case *pb.Event_AgentChanged:
-		agent := toAgent(k.AgentChanged)
+		agent, copied := s.adopt(k.AgentChanged)
+		// Only if it has none: another AgentLens may have given it different ones,
+		// and the two must not go on replacing each other's.
+		if copied && !agent.Deleted && agent.extra == nil {
+			s.outdate(agent.ID)
+		}
 		i := slices.IndexFunc(s.known, func(a Agent) bool { return a.ID == agent.ID })
 		if i < 0 {
 			s.known = append(s.known, agent)
@@ -313,6 +360,18 @@ func (s *Server) applyLive(e *pb.Event) {
 	case *pb.Event_AccountLimitsChanged:
 		s.limits = toLimits(k.AccountLimitsChanged)
 		s.publish(update{Type: "limits", Limits: s.limits})
+	case *pb.Event_ScheduleChanged:
+		changed := toSchedule(k.ScheduleChanged)
+		i := slices.IndexFunc(s.schedules, func(have Schedule) bool { return have.ID == changed.ID })
+		if i < 0 {
+			s.schedules = append(s.schedules, changed)
+		} else {
+			s.schedules[i] = changed
+		}
+		s.publish(update{Type: "schedules", Schedules: s.schedules})
+	case *pb.Event_ScheduleDeletedId:
+		s.schedules = slices.DeleteFunc(s.schedules, func(have Schedule) bool { return have.ID == k.ScheduleDeletedId })
+		s.publish(update{Type: "schedules", Schedules: s.schedules})
 	case *pb.Event_SessionUpdate:
 		s.addStep(k.SessionUpdate)
 	}

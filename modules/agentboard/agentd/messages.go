@@ -192,6 +192,8 @@ func concerns(e *pb.Event, agentIDs []string) bool {
 		return has(k.DeliveryChanged.Delivery.AgentId)
 	case *pb.Event_SessionUpdate:
 		return has(k.SessionUpdate.AgentId)
+	case *pb.Event_ScheduleChanged:
+		return has(k.ScheduleChanged.AgentId)
 	case *pb.Event_MessageCreated:
 		m := k.MessageCreated
 		return has(m.Sender.GetAgentId()) || slices.ContainsFunc(m.Deliveries, func(r *pb.Delivery) bool { return has(r.AgentId) })
