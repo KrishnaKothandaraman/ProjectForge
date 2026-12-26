@@ -97,6 +97,8 @@ message Agent {
 message AgentConfig {
   // Name of a harness in the daemon config, such as "claude" or "codex".
   string harness = 1;
+  // Defaults to the harness's spawn_model setting. Empty only for the Fleet
+  // Chief, which uses the CLI's own default.
   string model = 2;
   // Absolute working directory. Defaults to the parent's.
   string cwd = 3;

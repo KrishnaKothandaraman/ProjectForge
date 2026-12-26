@@ -407,7 +407,9 @@ type AgentConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of a harness in the daemon config, such as "claude" or "codex".
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
-	Model   string `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	// Defaults to the harness's spawn_model setting. Empty only for the Fleet
+	// Chief, which uses the CLI's own default.
+	Model string `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	// Absolute working directory. Defaults to the parent's.
 	Cwd               string   `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	SystemPrompt      string   `protobuf:"bytes,4,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`

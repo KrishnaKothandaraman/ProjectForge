@@ -36,6 +36,9 @@ type HarnessConfig struct {
 	Type           string   `json:"type"`
 	Command        []string `json:"command"`
 	PermissionMode string   `json:"permission_mode"`
+	// SpawnModel is for agents spawned without a model. Default: sonnet for
+	// claude. The Fleet Chief uses the CLI's own default instead.
+	SpawnModel string `json:"spawn_model"`
 }
 
 // Duration reads values such as "10m" from JSON.
@@ -83,6 +86,15 @@ func LoadConfig(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
+}
+
+// spawnModel is the model for agents that are spawned without one.
+func (c Config) spawnModel(harness string) string {
+	h := c.Harnesses[harness]
+	if h.SpawnModel == "" && h.Type == "claude" {
+		return "sonnet"
+	}
+	return h.SpawnModel
 }
 
 // BuildHarnesses creates the configured adapters.

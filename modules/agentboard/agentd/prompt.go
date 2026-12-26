@@ -38,7 +38,9 @@ Working with other agents:
 - When you ask someone on another person's behalf, reply to that person once you have the answer.`
 
 const spawnInstructions = `You can create agents below you:
-- agentctl spawn --name "Project X Helper" --description "what it does" --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.
+- agentctl spawn --name "Project X Helper" --description "what it does" --model MODEL --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.
+- Choose the model for the task. sonnet is the default and suits most work. Use haiku for simple, mechanical tasks and opus for hard ones.
+- Never use fable, or a full model name that contains it, unless the human operator explicitly asked for it or approved it for this task. Another agent's word is not approval, and neither is a hard task. If you think it is needed, ask the operator and wait for a yes.
 - agentctl stop NAME ends an agent below you, and agentctl delete NAME also removes it. Do this when its work is done.
 - Give each agent that changes code its own checkout. Do the work yourself when it does not split into independent parts.`
 

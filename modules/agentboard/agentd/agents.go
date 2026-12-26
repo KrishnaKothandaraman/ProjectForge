@@ -134,6 +134,9 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 	if d.harnesses[config.Harness] == nil {
 		return nil, status.Errorf(codes.InvalidArgument, "harness %q is not configured", config.Harness)
 	}
+	if config.Model == "" {
+		config.Model = d.cfg.spawnModel(config.Harness)
+	}
 
 	resp := &pb.SpawnAgentResponse{}
 	err = d.write(ctx, func(tx *txn) error {

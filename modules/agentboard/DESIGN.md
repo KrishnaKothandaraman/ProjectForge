@@ -103,7 +103,7 @@ reaches every agent, and they never stop.
 ## agentctl
 
 ```text
-agentctl spawn --name "Project X Lead" [--harness claude] [--cwd DIR] [--message TEXT]
+agentctl spawn --name "Project X Lead" [--model sonnet] [--cwd DIR] [--message TEXT]
 agentctl list [--filter TEXT] [--json]
 agentctl send --to NAME_OR_ID TEXT
 agentctl reply MESSAGE_ID TEXT
@@ -118,6 +118,20 @@ agentctl delete NAME_OR_ID
 
 A short built-in system prompt teaches agents these commands and their place in
 the tree.
+
+### Models
+
+| Model | Use |
+|---|---|
+| `haiku` | Simple, mechanical tasks |
+| `sonnet` | Default for spawned agents; suits most work |
+| `opus` | Hard tasks |
+| `fable` | Only when the human operator explicitly asks for or approves it |
+
+The Fleet Chief uses Claude Code's own default model. `spawn_model` in a harness's
+settings changes the default for spawned agents. The rule for `fable` is an
+instruction to the agents, not a check in agentd. Enforcing it needs the
+permission requests that come later.
 
 ## Harness adapters
 
@@ -167,6 +181,8 @@ schema; the app server is marked experimental.
   reconnects with its last `sequence` misses nothing.
 - agentd runs as a systemd user unit. Stopping it stops its agents. On start,
   interrupted turns end with `STOP_REASON_ERROR` and agents return to idle.
+- A resumed agent gets the current instructions, not those it started with, so
+  updates to agentd reach existing agents once their process restarts.
 - Idle processes are unloaded after a while and resumed by the next message.
 
 ## Testing

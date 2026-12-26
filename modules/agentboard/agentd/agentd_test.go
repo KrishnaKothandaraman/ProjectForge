@@ -31,6 +31,14 @@ func TestLoadConfig(t *testing.T) {
 	if harnesses, err := cfg.BuildHarnesses(); err != nil || len(harnesses) != 2 {
 		t.Errorf("harnesses = %v, %v", harnesses, err)
 	}
+	if m := cfg.spawnModel("sonnet"); m != "sonnet" {
+		t.Errorf("default spawn model = %q", m)
+	}
+	cfg.Harnesses["other"] = HarnessConfig{Type: "codex", SpawnModel: "x"}
+	if a, b := cfg.spawnModel("other"), cfg.spawnModel("none"); a != "x" || b != "" {
+		t.Errorf("spawn models = %q, %q", a, b)
+	}
+	delete(cfg.Harnesses, "other")
 	for _, bad := range []string{`{"budgets": 5}`, `{"idle_timeout": "soon"}`, `{"idle_timeout": 5}`} {
 		if _, err := load(bad); err == nil {
 			t.Errorf("accepted %s", bad)

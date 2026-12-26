@@ -19,7 +19,7 @@ func TestArgs(t *testing.T) {
 	args := strings.Join(h.args(harness.Options{
 		Model: "haiku", SystemPrompt: "be nice", AutoCompactTokens: 100_000, PriorCostUSD: 2, BudgetUSD: 18, ResumeID: "id",
 	}, "id"), " ")
-	for _, want := range []string{"--permission-mode auto", "--resume id", "--model haiku", "--append-system-prompt be nice", "--autocompact 100000", "--max-budget-usd 20.0000"} {
+	for _, want := range []string{"--permission-mode auto", "--resume id", "--model haiku", "--append-system-prompt be nice --system-prompt-snapshot off", "--autocompact 100000", "--max-budget-usd 20.0000"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing from %s", want, args)
 		}

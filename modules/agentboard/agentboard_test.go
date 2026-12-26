@@ -362,6 +362,9 @@ func TestTreeRules(t *testing.T) {
 	lead := e.spawn(e.as(e.chief), "Lead", nil)
 	other := e.spawn(e.ctx, "Other", nil)
 	helper := e.spawn(e.as(lead), "Helper", &pb.AgentConfig{Model: "haiku", Cwd: "/", SystemPrompt: "x", AutoCompactTokens: new(int64(200_000))})
+	if lead.Config.Model != "sonnet" || helper.Config.Model != "haiku" || e.chief.Config.Model != "" {
+		t.Errorf("models = %q, %q, %q", lead.Config.Model, helper.Config.Model, e.chief.Config.Model)
+	}
 	if helper.Depth != 2 || helper.Config.Cwd != "/" || helper.Config.GetAutoCompactTokens() != 200_000 || helper.Config.GetBudgetUsd() != 20 {
 		t.Errorf("helper = %v", helper)
 	}
@@ -840,7 +843,7 @@ func TestAgentctl(t *testing.T) {
 			t.Errorf("agentctl %v = %d, %q; want %d, %q", args, code, errOut, wantCode, want)
 		}
 	}
-	run("Usage", "help")
+	run("fable needs the human operator's explicit", "help")
 	run(`Spawned "Project X Lead"`, "spawn", "--name", "Project X Lead", "--cwd", ".", "--budget", "3", "--message", "!say hi")
 	run(`Spawned "Project X Helper"`, "spawn", "--name", "Project X Helper", "--parent", "project x lead", "--description", "helps")
 	out := run("Project X Helper", "list", "--filter", "helps")

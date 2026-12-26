@@ -59,7 +59,8 @@ func (h *Harness) args(opts harness.Options, sessionID string) []string {
 		args = append(args, "--model", opts.Model)
 	}
 	if opts.SystemPrompt != "" {
-		args = append(args, "--append-system-prompt", opts.SystemPrompt)
+		// Without a snapshot, resumed sessions follow changed instructions.
+		args = append(args, "--append-system-prompt", opts.SystemPrompt, "--system-prompt-snapshot", "off")
 	}
 	if opts.AutoCompactTokens > 0 {
 		args = append(args, "--autocompact", strconv.FormatInt(opts.AutoCompactTokens, 10))
