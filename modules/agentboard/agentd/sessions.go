@@ -59,6 +59,9 @@ func (d *Daemon) switchSession(tx *txn, agent *pb.Agent, session *pb.Session) er
 	if p != nil && p.sessionID == session.Id {
 		p = nil // Already loaded.
 	}
+	if agent.CurrentSessionId != session.Id {
+		agent.ContextTokens = 0
+	}
 	agent.CurrentSessionId = session.Id
 	return d.detach(tx, agent, p, pb.AgentState_AGENT_STATE_IDLE, "", pb.StopReason_STOP_REASON_CANCELLED, "")
 }
@@ -107,18 +110,29 @@ func (d *Daemon) ResumeSession(ctx context.Context, req *pb.ResumeSessionRequest
 	if err := checkNotRunning(agent); err != nil {
 		return nil, err
 	}
-	if req.BudgetUsd != nil {
-		caller, err := d.caller(ctx)
-		if err != nil {
+	if req.BudgetUsd != nil || req.AutoCompactTokens != nil {
+		if err := d.operatorOnly(ctx); err != nil {
 			return nil, err
 		}
-		if caller != nil {
-			return nil, status.Error(codes.PermissionDenied, "only the operator can change a budget")
+		if req.BudgetUsd != nil {
+			if err := checkBudget(*req.BudgetUsd); err != nil {
+				return nil, err
+			}
+			agent.Config.BudgetUsd = req.BudgetUsd
 		}
-		agent.Config.BudgetUsd = req.BudgetUsd
 	}
 	if spent, budget := agent.Usage.GetCostUsd(), agent.Config.GetBudgetUsd(); spent >= budget {
 		return nil, status.Errorf(codes.FailedPrecondition, "%q has spent $%.2f of its $%.2f budget; the operator must raise it", agent.Name, spent, budget)
+	}
+	if req.AutoCompactTokens != nil {
+		agent.Config.AutoCompactTokens = req.AutoCompactTokens
+	}
+	if req.BudgetUsd != nil || req.AutoCompactTokens != nil {
+		// Both are fixed when a process starts, so start a new one.
+		if p := d.live[agent.Id]; p != nil {
+			delete(d.live, agent.Id)
+			d.unload(p)
+		}
 	}
 	err = d.write(ctx, func(tx *txn) error { return d.switchSession(tx, agent, session) })
 	d.pump()

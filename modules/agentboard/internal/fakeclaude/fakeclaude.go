@@ -5,6 +5,9 @@
 //	!say TEXT     print assistant text
 //	!sh COMMAND   run a tool; $MSG_ID is the last message read
 //	!cost USD     make the turn cost more
+//	!context N    make a model call with N tokens of context
+//	!compact      compact the context
+//	!limit N      use N percent of the account's limits
 //	!error TEXT   end the turn with an error
 //	!exit         die at once
 //
@@ -25,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,7 +36,10 @@ type input struct {
 	Type      string `json:"type"`
 	UUID      string `json:"uuid"`
 	RequestID string `json:"request_id"`
-	Message   struct {
+	Request   struct {
+		Subtype string `json:"subtype"`
+	} `json:"request"`
+	Message struct {
 		Content string `json:"content"`
 	} `json:"message"`
 }
@@ -66,17 +73,29 @@ func Main() {
 		cost, _ = strconv.ParseFloat(string(data), 64)
 	}
 
+	budget, _ := strconv.ParseFloat(after("--max-budget-usd"), 64)
+
+	var limit atomic.Int64
 	messages := make(chan input, 100)
 	interrupts := make(chan input, 10)
 	go func() {
 		defer close(messages)
+		called := false // The real one leaves out limits of models after a model call.
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			var in input
 			json.Unmarshal(scanner.Bytes(), &in)
-			if in.Type == "control_request" {
+			if in.Request.Subtype == "get_usage" {
+				limits := object{"five_hour": object{"utilization": limit.Load(), "resets_at": nil}}
+				if !called {
+					limits["model_scoped"] = []object{{"display_name": "Fable", "utilization": 7, "resets_at": nil}}
+				}
+				emit(object{"type": "control_response", "response": object{"request_id": in.RequestID, "subtype": "success",
+					"response": object{"rate_limits": limits}}})
+			} else if in.Type == "control_request" {
 				interrupts <- in
 			} else {
+				called = true
 				messages <- in
 			}
 		}
@@ -85,7 +104,7 @@ func Main() {
 	for first := range messages {
 		cost += 0.01
 		os.WriteFile(filepath.Join(os.Getenv("FAKECLAUDE_DIR"), session), []byte(fmt.Sprint(cost)), 0o600)
-		emit(object{"type": "system", "subtype": "init", "session_id": session})
+		emit(object{"type": "system", "subtype": "init", "session_id": session, "model": "fake"})
 		var todo []string
 		read := func(in input) {
 			emit(object{"type": "user", "uuid": in.UUID, "isReplay": true, "message": object{"content": in.Message.Content}})
@@ -101,11 +120,26 @@ func Main() {
 		read(first)
 		result := object{"type": "result", "subtype": "success", "stop_reason": "end_turn", "terminal_reason": "completed"}
 		for calls := 0; len(todo) > 0; calls++ {
+			// Like the real one, it keeps running but refuses every further turn.
+			if budget > 0 && cost >= budget {
+				result["subtype"], result["is_error"], result["errors"] = "error_max_budget_usd", true, []string{"Reached maximum budget"}
+				break
+			}
 			verb, rest, _ := strings.Cut(todo[0], " ")
 			todo = todo[1:]
 			switch verb {
 			case "say":
 				emit(object{"type": "assistant", "message": object{"content": []object{{"type": "text", "text": rest}}}})
+			case "context":
+				tokens, _ := strconv.Atoi(rest)
+				emit(object{"type": "assistant", "message": object{"model": "fake", "content": []object{},
+					"usage": object{"input_tokens": 1, "cache_read_input_tokens": tokens - 1}}})
+				result["modelUsage"] = object{"fake": object{"contextWindow": 1_000_000}}
+			case "compact":
+				emit(object{"type": "system", "subtype": "compact_boundary"})
+			case "limit":
+				percent, _ := strconv.ParseInt(rest, 10, 64)
+				limit.Store(percent)
 			case "cost":
 				extra, _ := strconv.ParseFloat(rest, 64)
 				cost += extra

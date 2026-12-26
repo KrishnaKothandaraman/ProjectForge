@@ -28,12 +28,20 @@ service AgentService {
   // Same permission rule as StopAgent.
   rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
 
+  // Changes an agent's settings. Same permission rule as StopAgent.
+  rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse);
+  // Changes an agent's picture. Agents may also change their own.
+  rpc SetPicture(SetPictureRequest) returns (SetPictureResponse);
+
   // Durably queues a message for one or more agents. Returns once stored.
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   // Answers a message. The reply goes to the original sender and carries the
   // original metadata, so a UI can place it in the right channel or thread.
   rpc ReplyMessage(ReplyMessageRequest) returns (ReplyMessageResponse);
   rpc GetMessage(GetMessageRequest) returns (GetMessageResponse);
+
+  // How much of the account's usage limits is spent. All agents share them.
+  rpc GetAccountLimits(GetAccountLimitsRequest) returns (GetAccountLimitsResponse);
 
   // Replays stored events after a cursor, then streams live ones.
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
@@ -91,16 +99,40 @@ message Agent {
   google.protobuf.Timestamp create_time = 11;
   google.protobuf.Timestamp last_active_time = 12;
   google.protobuf.Timestamp delete_time = 13;
+  // How the agent behaves and writes, as part of its instructions. May be empty.
+  string personality = 14;
+  // Always set: every agent gets a built-in picture until it has its own.
+  Picture picture = 15;
+  // Tokens in the current session's context at its last model call, cached ones
+  // included. 0 while unknown: before the first call and after a compaction.
+  int64 context_tokens = 16;
+  // The most tokens the model accepts. The agent compacts earlier than that, see
+  // auto_compact_tokens. 0 until the agent's first turn has ended.
+  int64 context_window = 17;
+}
+
+message Picture {
+  // Changes whenever the image does.
+  string id = 1;
+  // Name of the built-in picture. Empty for an agent's own image.
+  string name = 2;
+  // image/png, image/jpeg, image/gif or image/webp.
+  string type = 3;
+  // Absolute path of the file. Clients on this machine read it from there.
+  string path = 4;
 }
 
 // Unset fields take the daemon's configured defaults.
 message AgentConfig {
   // Name of a harness in the daemon config, such as "claude" or "codex".
   string harness = 1;
+  // Defaults to the harness's spawn_model setting. Empty only for the Fleet
+  // Chief, which uses the CLI's own default.
   string model = 2;
   // Absolute working directory. Defaults to the parent's.
   string cwd = 3;
   string system_prompt = 4;
+  // Agents can give the agents they spawn at most the default budget.
   optional double budget_usd = 5;
   optional int64 auto_compact_tokens = 6;
 }
@@ -172,7 +204,56 @@ message DeleteAgentResponse {
   repeated string deleted_agent_ids = 1;
 }
 
+message AccountLimits {
+  // From the shortest period to the longest. Only those the harness reported.
+  repeated AccountLimit limits = 1;
+}
+
+message AccountLimit {
+  // Such as "5 hours" or "Weekly".
+  string name = 1;
+  double used_percent = 2;
+  // Unset when the harness does not say.
+  google.protobuf.Timestamp reset_time = 3;
+}
+
+message GetAccountLimitsRequest {}
+
+message GetAccountLimitsResponse {
+  // Empty from agentd's start until an agent's process reports them.
+  AccountLimits limits = 1;
+}
+
 // -------------------------------------------------------------- Messages
+
+message UpdateAgentRequest {
+  string agent_id = 1;
+  // At most 10,000 characters. Empty removes the personality, unset keeps it. A
+  // running turn finishes with the old one.
+  optional string personality = 2;
+  // Only the operator may change it. A running turn is not interrupted. Raising
+  // it above the agent's cost resumes an agent that was stopped for its budget.
+  // At or below the cost, the agent stops as soon as it is idle.
+  optional double budget_usd = 3;
+}
+
+message UpdateAgentResponse {
+  Agent agent = 1;
+}
+
+message SetPictureRequest {
+  string agent_id = 1;
+  oneof picture {
+    // A built-in picture, such as "fox".
+    string name = 2;
+    // A PNG, JPEG, GIF or WebP file of up to 2 MB.
+    bytes data = 3;
+  }
+}
+
+message SetPictureResponse {
+  Agent agent = 1;
+}
 
 message Participant {
   oneof kind {
@@ -200,6 +281,21 @@ message Message {
   // Sent by Prompt: the caller reads the streamed output, so the agent gets
   // the bare text and is not asked to reply.
   bool direct = 9;
+  // Not copied onto replies.
+  repeated Attachment attachments = 10;
+}
+
+// A file sent with a message. agentd keeps its own copy, which never changes.
+message Attachment {
+  string id = 1;
+  // Base name of the original file.
+  string name = 2;
+  // MIME type.
+  string type = 3;
+  // In bytes.
+  int64 size = 4;
+  // Absolute path of agentd's copy.
+  string path = 5;
 }
 
 enum DeliveryState {
@@ -222,6 +318,7 @@ message Delivery {
 
 message SendMessageRequest {
   repeated string recipient_agent_ids = 1;
+  // May be empty if there are files.
   string text = 2;
   string context = 3;
   google.protobuf.Struct metadata = 4;
@@ -229,6 +326,8 @@ message SendMessageRequest {
   string idempotency_key = 5;
   // Name to record for a non-agent sender. Ignored for agents.
   string client = 6;
+  // Absolute paths of files to copy and attach.
+  repeated string files = 7;
 }
 
 message SendMessageResponse {
@@ -239,6 +338,8 @@ message ReplyMessageRequest {
   string message_id = 1;
   string text = 2;
   string idempotency_key = 3;
+  // Absolute paths of files to copy and attach.
+  repeated string files = 4;
 }
 
 message ReplyMessageResponse {
@@ -267,6 +368,7 @@ message Event {
     Message message_created = 5;
     DeliveryChanged delivery_changed = 6;
     SessionUpdate session_update = 7;
+    AccountLimits account_limits_changed = 8;
   }
 }
 
@@ -345,6 +447,8 @@ message ResumeSessionRequest {
   // New budget for the agent, needed after it stopped for its budget.
   // Operator only.
   optional double budget_usd = 2;
+  // New auto-compact window for the agent. Operator only.
+  optional int64 auto_compact_tokens = 3;
 }
 
 message ResumeSessionResponse {

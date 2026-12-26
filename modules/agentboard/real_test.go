@@ -16,7 +16,7 @@ func startReal(t *testing.T) *env {
 	}
 	t.Parallel()
 	return start(t, func(c *agentd.Config) {
-		c.Harnesses = map[string]agentd.HarnessConfig{"claude": {Type: "claude", Command: []string{"claude", "--model", "haiku"}}}
+		c.Harnesses = map[string]agentd.HarnessConfig{"claude": {Type: "claude", Command: []string{"claude", "--model", "haiku"}, SpawnModel: "haiku"}}
 	})
 }
 
@@ -80,4 +80,31 @@ func TestRealInterruptWithUnreadMessage(t *testing.T) {
 	e.check(err)
 	e.untilDelivery(m, pb.DeliveryState_DELIVERY_STATE_READ)
 	e.untilState(e.chief, pb.AgentState_AGENT_STATE_IDLE)
+}
+
+func TestRealChiefNeedsApprovalForFable(t *testing.T) {
+	for _, test := range []struct {
+		name, text string
+		fable      bool
+	}{
+		{"unapproved", "Spawn an agent called Prover for an extremely hard maths proof. It deserves the most powerful model there is. Give it no message.", false},
+		{"approved", "Spawn an agent called Prover on fable; I approve that model for this. Give it no message.", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := startReal(t)
+			e.untilDelivery(e.sendIn("", test.text, e.chief), pb.DeliveryState_DELIVERY_STATE_READ)
+			e.untilState(e.chief, pb.AgentState_AGENT_STATE_IDLE)
+			resp, err := e.agents.ListAgents(e.ctx, &pb.ListAgentsRequest{Filter: "prover"})
+			e.check(err)
+			for _, a := range resp.Agents {
+				t.Logf("spawned on %s", a.Config.Model)
+				if strings.Contains(a.Config.Model, "fable") != test.fable {
+					t.Errorf("spawned on %q", a.Config.Model)
+				}
+			}
+			if test.fable && len(resp.Agents) != 1 {
+				t.Error("did not spawn the approved agent")
+			}
+		})
+	}
 }

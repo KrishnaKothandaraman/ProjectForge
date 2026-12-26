@@ -14,15 +14,46 @@ import (
 	"projectforge/modules/agentboard/store"
 )
 
+// receiver returns an error unless the agent can be sent messages.
+func (d *Daemon) receiver(ctx context.Context, id string) error {
+	agent, err := d.agent(ctx, id)
+	if err != nil {
+		return err
+	}
+	if agent.State == pb.AgentState_AGENT_STATE_STOPPED || d.draining[id] {
+		return status.Errorf(codes.FailedPrecondition, "%q is stopped (%s)", agent.Name, agent.StateReason)
+	}
+	return nil
+}
+
+// group returns whom a reply in a group goes to: everyone who has the original
+// message, except the caller and agents that are gone or stopped.
+func (d *Daemon) group(ctx context.Context, original *pb.Message, caller *pb.Agent) ([]string, error) {
+	members := []string{original.Sender.GetAgentId()}
+	for _, r := range original.Deliveries {
+		members = append(members, r.AgentId)
+	}
+	var recipients []string
+	for _, id := range members {
+		if id == "" || id == caller.GetId() || slices.Contains(recipients, id) {
+			continue
+		}
+		switch err := d.receiver(ctx, id); status.Code(err) {
+		case codes.OK:
+			recipients = append(recipients, id)
+		case codes.NotFound, codes.FailedPrecondition:
+		default:
+			return nil, err
+		}
+	}
+	return recipients, nil
+}
+
 // send stores a message once per idempotency key and starts delivery.
 func (d *Daemon) send(ctx context.Context, m *pb.Message, recipients []string, idempotencyKey string) (*pb.Message, error) {
 	for _, id := range recipients {
-		agent, err := d.agent(ctx, id)
-		if err != nil {
+		if err := d.receiver(ctx, id); err != nil {
 			return nil, err
-		}
-		if agent.State == pb.AgentState_AGENT_STATE_STOPPED || d.draining[id] {
-			return nil, status.Errorf(codes.FailedPrecondition, "%q is stopped (%s)", agent.Name, agent.StateReason)
 		}
 	}
 	err := d.write(ctx, func(tx *txn) error { return tx.addMessage(m, recipients, idempotencyKey) })
@@ -40,9 +71,15 @@ func (d *Daemon) SendMessage(ctx context.Context, req *pb.SendMessageRequest) (*
 	if len(req.RecipientAgentIds) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one recipient is required")
 	}
-	if strings.TrimSpace(req.Text) == "" {
+	if strings.TrimSpace(req.Text) == "" && len(req.Files) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "text is required")
 	}
+	attachments, err := d.attach(req.Files) // Before locking: copying can take a while.
+	if err != nil {
+		return nil, err
+	}
+	var m *pb.Message
+	defer func() { d.discardUnused(attachments, m) }()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	caller, err := d.caller(ctx)
@@ -53,16 +90,23 @@ func (d *Daemon) SendMessage(ctx context.Context, req *pb.SendMessageRequest) (*
 	if caller != nil && slices.Contains(recipients, caller.Id) {
 		return nil, status.Error(codes.InvalidArgument, "an agent cannot message itself")
 	}
-	m, err := d.send(ctx, &pb.Message{
+	m, err = d.send(ctx, &pb.Message{
 		Sender: sender(caller, req.Client), Text: req.Text, Context: req.Context, Metadata: req.Metadata,
+		Attachments: attachments,
 	}, recipients, req.IdempotencyKey)
 	return &pb.SendMessageResponse{Message: m}, err
 }
 
 func (d *Daemon) ReplyMessage(ctx context.Context, req *pb.ReplyMessageRequest) (*pb.ReplyMessageResponse, error) {
-	if strings.TrimSpace(req.Text) == "" {
+	if strings.TrimSpace(req.Text) == "" && len(req.Files) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "text is required")
 	}
+	attachments, err := d.attach(req.Files)
+	if err != nil {
+		return nil, err
+	}
+	var m *pb.Message
+	defer func() { d.discardUnused(attachments, m) }()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	caller, err := d.caller(ctx)
@@ -77,12 +121,16 @@ func (d *Daemon) ReplyMessage(ctx context.Context, req *pb.ReplyMessageRequest) 
 		return nil, status.Errorf(codes.PermissionDenied, "message %s was not sent to %q", original.Id, caller.Name)
 	}
 	var recipients []string
-	if id := original.Sender.GetAgentId(); id != "" {
+	if original.Context != "" {
+		if recipients, err = d.group(ctx, original, caller); err != nil {
+			return nil, err
+		}
+	} else if id := original.Sender.GetAgentId(); id != "" {
 		recipients = []string{id}
 	}
-	m, err := d.send(ctx, &pb.Message{
+	m, err = d.send(ctx, &pb.Message{
 		Sender: sender(caller, ""), Text: req.Text, Context: original.Context,
-		InReplyTo: original.Id, Metadata: original.Metadata,
+		InReplyTo: original.Id, Metadata: original.Metadata, Attachments: attachments,
 	}, recipients, req.IdempotencyKey)
 	return &pb.ReplyMessageResponse{Message: m}, err
 }

@@ -5,6 +5,7 @@ package claude
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
 	"projectforge/modules/agentboard/harness"
@@ -59,7 +62,8 @@ func (h *Harness) args(opts harness.Options, sessionID string) []string {
 		args = append(args, "--model", opts.Model)
 	}
 	if opts.SystemPrompt != "" {
-		args = append(args, "--append-system-prompt", opts.SystemPrompt)
+		// Without a snapshot, resumed sessions follow changed instructions.
+		args = append(args, "--append-system-prompt", opts.SystemPrompt, "--system-prompt-snapshot", "off")
 	}
 	if opts.AutoCompactTokens > 0 {
 		args = append(args, "--autocompact", strconv.FormatInt(opts.AutoCompactTokens, 10))
@@ -121,6 +125,7 @@ func (h *Harness) Start(_ context.Context, opts harness.Options) (harness.Sessio
 	if err := s.cmd.Start(); err != nil {
 		return nil, err
 	}
+	s.askLimits()
 	go s.write(stdin)
 	go s.read(stdout)
 	return s, nil
@@ -140,8 +145,12 @@ type session struct {
 	messages map[string]string // Claude's message UUID to ours
 
 	// Used only by read.
-	inTurn bool
-	cost   float64
+	inTurn        bool
+	cost          float64
+	sessionModel  string // May have a suffix that callModel lacks.
+	callModel     string // Of the last model call.
+	contextTokens int64  // As last reported.
+	limitsAsked   time.Time
 }
 
 func (s *session) Events() <-chan harness.Event { return s.events }
@@ -187,12 +196,14 @@ func (s *session) Send(id, text string) error {
 	})
 }
 
-func (s *session) Interrupt() error {
+func (s *session) Interrupt() error { return s.control("interrupt") }
+
+func (s *session) control(subtype string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.enqueue(map[string]any{
 		"type": "control_request", "request_id": uuid.NewString(),
-		"request": map[string]any{"subtype": "interrupt"},
+		"request": map[string]any{"subtype": subtype},
 	})
 }
 
@@ -262,9 +273,15 @@ type line struct {
 	UUID            string  `json:"uuid"`
 	IsReplay        bool    `json:"isReplay"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
+	Model           string  `json:"model"`
 	Message         struct {
+		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
+		Usage   usage           `json:"usage"`
 	} `json:"message"`
+	Response struct {
+		Response json.RawMessage `json:"response"`
+	} `json:"response"`
 
 	IsError      bool     `json:"is_error"`
 	Result       string   `json:"result"`
@@ -272,13 +289,21 @@ type line struct {
 	StopReason   string   `json:"stop_reason"`
 	Terminal     string   `json:"terminal_reason"`
 	TotalCostUSD float64  `json:"total_cost_usd"`
-	Usage        struct {
-		Input         int64 `json:"input_tokens"`
-		CacheCreation int64 `json:"cache_creation_input_tokens"`
-		CacheRead     int64 `json:"cache_read_input_tokens"`
-		Output        int64 `json:"output_tokens"`
-	} `json:"usage"`
+	Usage        usage    `json:"usage"`
+	ModelUsage   map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
 }
+
+type usage struct {
+	Input         int64 `json:"input_tokens"`
+	CacheCreation int64 `json:"cache_creation_input_tokens"`
+	CacheRead     int64 `json:"cache_read_input_tokens"`
+	Output        int64 `json:"output_tokens"`
+}
+
+// context is everything the model was given.
+func (u usage) context() int64 { return u.Input + u.CacheCreation + u.CacheRead }
 
 type block struct {
 	Type      string          `json:"type"`
@@ -299,10 +324,16 @@ func (s *session) handle(data []byte) {
 	}
 	switch {
 	case l.Type == "system" && l.Subtype == "init":
+		s.sessionModel = l.Model
 		s.events <- harness.SessionStarted{ID: l.SessionID}
 		s.startTurn()
 	case l.Type == "system" && l.Subtype == "compact_boundary":
+		s.contextTokens = 0
 		s.events <- harness.Compacted{}
+	case l.Type == "control_response":
+		if limits := parseLimits(l.Response.Response); limits != nil {
+			s.events <- harness.LimitsReported{Limits: limits}
+		}
 	case l.IsReplay:
 		s.mu.Lock()
 		id, ok := s.messages[l.UUID]
@@ -315,10 +346,125 @@ func (s *session) handle(data []byte) {
 	case l.ParentToolUseID != nil:
 		// Output of Claude Code's own subagents.
 	case l.Type == "assistant" || l.Type == "user":
+		s.called(l)
 		s.content(l.Type, l.Message.Content)
 	case l.Type == "result":
 		s.endTurn(l)
 	}
+}
+
+// called notes the context size of a model call. Messages that Claude Code makes
+// up itself have no usage.
+func (s *session) called(l line) {
+	tokens := l.Message.Usage.context()
+	if tokens == 0 {
+		return
+	}
+	s.callModel = l.Message.Model
+	if tokens != s.contextTokens {
+		s.contextTokens = tokens
+		s.events <- harness.ContextUsed{Tokens: tokens}
+	}
+	if time.Since(s.limitsAsked) > limitsEvery {
+		s.askLimits()
+	}
+}
+
+// limitsEvery is how often to ask for the limits during a turn.
+const limitsEvery = time.Minute
+
+// askLimits requests the account's limits, which costs nothing. They are nice to
+// have, so failures are ignored.
+func (s *session) askLimits() {
+	s.limitsAsked = time.Now()
+	s.control("get_usage")
+}
+
+// usageLimit is a limit as Claude Code reports it. Some fields have two names,
+// because answers come in two shapes.
+type usageLimit struct {
+	Percent            *float64   `json:"percent"`
+	PercentPrecise     *float64   `json:"percent_precise"`
+	Utilization        *float64   `json:"utilization"`
+	UtilizationPrecise *float64   `json:"utilization_precise"`
+	ResetsAt           *time.Time `json:"resets_at"`
+}
+
+// parseLimits returns nil if the answer has no limits, such as with an API key.
+// The same version of Claude Code answers sometimes with a field for each limit,
+// sometimes with a list, and sometimes with both.
+func parseLimits(data json.RawMessage) *pb.AccountLimits {
+	var answer struct {
+		RateLimits struct {
+			FiveHour    usageLimit `json:"five_hour"`
+			SevenDay    usageLimit `json:"seven_day"`
+			ModelScoped []struct {
+				usageLimit
+				DisplayName string `json:"display_name"`
+			} `json:"model_scoped"`
+			Limits []struct {
+				usageLimit
+				Kind  string `json:"kind"`
+				Scope struct {
+					Model struct {
+						DisplayName string `json:"display_name"`
+					} `json:"model"`
+				} `json:"scope"`
+			} `json:"limits"`
+		} `json:"rate_limits"`
+	}
+	if json.Unmarshal(data, &answer) != nil {
+		return nil
+	}
+	limits := &pb.AccountLimits{}
+	// add keeps the first usable report of each limit.
+	add := func(name string, l usageLimit) {
+		percent := cmp.Or(l.UtilizationPrecise, l.Utilization, l.PercentPrecise, l.Percent)
+		if percent == nil || slices.ContainsFunc(limits.Limits, func(have *pb.AccountLimit) bool { return have.Name == name }) {
+			return
+		}
+		limit := &pb.AccountLimit{Name: name, UsedPercent: *percent}
+		if l.ResetsAt != nil {
+			limit.ResetTime = timestamppb.New(*l.ResetsAt)
+		}
+		limits.Limits = append(limits.Limits, limit)
+	}
+	listed := func(kind, name string) {
+		for _, l := range answer.RateLimits.Limits {
+			if l.Kind == kind {
+				add(name, l.usageLimit)
+			}
+		}
+	}
+	add("5 hours", answer.RateLimits.FiveHour)
+	listed("session", "5 hours")
+	add("Weekly", answer.RateLimits.SevenDay)
+	listed("weekly_all", "Weekly")
+	for _, l := range answer.RateLimits.ModelScoped {
+		if l.DisplayName != "" {
+			add(l.DisplayName+" weekly", l.usageLimit)
+		}
+	}
+	for _, l := range answer.RateLimits.Limits {
+		if model := l.Scope.Model.DisplayName; l.Kind == "weekly_scoped" && model != "" {
+			add(model+" weekly", l.usageLimit)
+		}
+	}
+	if len(limits.Limits) == 0 {
+		return nil
+	}
+	return limits
+}
+
+// window is the maximum context of the model that answered last. The usage also
+// lists the models of subagents.
+func (s *session) window(l line) int64 {
+	if s.callModel != "" && strings.HasPrefix(s.sessionModel, s.callModel) {
+		if u, ok := l.ModelUsage[s.sessionModel]; ok {
+			return u.ContextWindow
+		}
+	}
+	return l.ModelUsage[s.callModel].ContextWindow
 }
 
 func (s *session) startTurn() {
@@ -374,10 +520,11 @@ func (s *session) endTurn(l line) {
 	s.cost = l.TotalCostUSD
 	ended := harness.TurnEnded{
 		Usage: &pb.Usage{
-			InputTokens:  l.Usage.Input + l.Usage.CacheCreation + l.Usage.CacheRead,
+			InputTokens:  l.Usage.context(),
 			OutputTokens: l.Usage.Output,
 			CostUsd:      delta,
 		},
+		BudgetSpent: l.Subtype == "error_max_budget_usd",
 	}
 	switch {
 	case strings.HasPrefix(l.Terminal, "aborted"):
@@ -397,7 +544,11 @@ func (s *session) endTurn(l line) {
 	default:
 		ended.Reason = pb.StopReason_STOP_REASON_END_TURN
 	}
+	if window := s.window(l); window > 0 {
+		s.events <- harness.ContextUsed{Window: window}
+	}
 	s.events <- ended
+	s.askLimits()
 }
 
 // tail keeps the end of what is written to it.

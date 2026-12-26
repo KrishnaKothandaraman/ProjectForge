@@ -55,7 +55,7 @@ func Serve(ctx context.Context, cfg Config, socket, database string, ready func(
 		return err
 	}
 	defer st.Close()
-	daemon, err := New(ctx, cfg, socket, st, harnesses)
+	daemon, err := New(ctx, cfg, socket, filepath.Dir(database), st, harnesses)
 	if err != nil {
 		return err
 	}

@@ -31,18 +31,28 @@ const usage = `agentctl talks to agentd, the Agentboard daemon.
 Usage:
   agentctl list [--filter TEXT] [--json]
   agentctl spawn --name NAME [--description TEXT] [--cwd DIR] [--message TEXT]
-                 [--parent AGENT] [--harness NAME] [--model NAME] [--budget USD]
-  agentctl send --to AGENT[,AGENT...] [--context TEXT] TEXT
-  agentctl reply MESSAGE_ID TEXT
+                 [--model MODEL] [--parent AGENT] [--harness NAME] [--budget USD]
+  agentctl send --to AGENT[,AGENT...] [--context TEXT] [--file PATH]... TEXT
+  agentctl reply [--file PATH]... MESSAGE_ID TEXT
   agentctl show MESSAGE_ID         Show a message and who has read it
   agentctl prompt AGENT TEXT       Send a prompt and print the turn it starts
   agentctl attach AGENT            Follow an agent's output
   agentctl cancel AGENT            Interrupt the current turn
   agentctl stop [--grace DURATION] AGENT
-  agentctl resume [--budget USD] AGENT
+  agentctl resume [--budget USD] [--context-window TOKENS] AGENT
   agentctl delete AGENT
+  agentctl picture [--agent AGENT] NAME|--file PATH
+                                   Change your picture, or another agent's
 
+Agents can set a --budget up to the default; only the operator can go higher.
+
+MODEL is haiku for simple tasks, sonnet (the default) for most work, or opus for
+hard tasks. fable needs the human operator's explicit request or approval.
 AGENT is a name or an ID. A TEXT of "-" is read from standard input.
+--file attaches a copy of a file; repeat it for more. A message can have 10 files
+of up to 25 MB each.
+A picture is a built-in animal, such as fox, or a PNG, JPEG, GIF or WebP file of
+up to 2 MB.
 The socket is $AGENTD_SOCKET, or the default one for this user.
 `
 
@@ -62,6 +72,7 @@ var commands = map[string]command{
 	"list": (*client).list, "spawn": (*client).spawn, "send": (*client).send, "reply": (*client).reply,
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
+	"picture": (*client).picture,
 }
 
 // Run executes one command and returns the process exit code.
@@ -129,6 +140,16 @@ func (c *client) parse(flags *flag.FlagSet, args []string, n int) ([]string, err
 
 func newFlags(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.ContinueOnError) }
 
+// fileFlag collects each --file as an absolute path, since agentd runs in another
+// directory.
+func fileFlag(flags *flag.FlagSet, files *[]string) {
+	flags.Func("file", "", func(path string) error {
+		path, err := filepath.Abs(path)
+		*files = append(*files, path)
+		return err
+	})
+}
+
 func (c *client) text(arg string) (string, error) {
 	if arg != "-" {
 		return arg, nil
@@ -191,9 +212,13 @@ func (c *client) list(ctx context.Context, args []string) error {
 		names[a.Id] = a.Name
 	}
 	w := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tSTATE\tPARENT\tCOST\tDESCRIPTION")
+	fmt.Fprintln(w, "ID\tNAME\tSTATE\tMODEL\tPARENT\tCOST\tDESCRIPTION")
 	for _, a := range resp.Agents {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t$%.2f\t%s\n", a.Id, a.Name, stateName(a.State), names[a.ParentId], a.Usage.GetCostUsd(), a.Description)
+		model := a.Config.GetModel()
+		if model == "" {
+			model = "default"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t$%.2f\t%s\n", a.Id, a.Name, stateName(a.State), model, names[a.ParentId], a.Usage.GetCostUsd(), a.Description)
 	}
 	return w.Flush()
 }
@@ -235,7 +260,7 @@ func (c *client) spawn(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.out, "Spawned %q (%s)\n", resp.Agent.Name, resp.Agent.Id)
+	fmt.Fprintf(c.out, "Spawned %q (%s) on %s\n", resp.Agent.Name, resp.Agent.Id, resp.Agent.Config.GetModel())
 	return nil
 }
 
@@ -244,6 +269,7 @@ func (c *client) send(ctx context.Context, args []string) error {
 	flags := newFlags("send")
 	to := flags.String("to", "", "")
 	flags.StringVar(&req.Context, "context", "", "")
+	fileFlag(flags, &req.Files)
 	rest, err := c.parse(flags, args, 1)
 	if err != nil {
 		return err
@@ -267,15 +293,18 @@ func (c *client) send(ctx context.Context, args []string) error {
 }
 
 func (c *client) reply(ctx context.Context, args []string) error {
-	rest, err := c.parse(newFlags("reply"), args, 2)
+	req := &pb.ReplyMessageRequest{}
+	flags := newFlags("reply")
+	fileFlag(flags, &req.Files)
+	rest, err := c.parse(flags, args, 2)
 	if err != nil {
 		return err
 	}
-	text, err := c.text(rest[1])
-	if err != nil {
+	req.MessageId = rest[0]
+	if req.Text, err = c.text(rest[1]); err != nil {
 		return err
 	}
-	resp, err := c.agents.ReplyMessage(ctx, &pb.ReplyMessageRequest{MessageId: rest[0], Text: text})
+	resp, err := c.agents.ReplyMessage(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -417,6 +446,7 @@ func (c *client) stop(ctx context.Context, args []string) error {
 func (c *client) resume(ctx context.Context, args []string) error {
 	flags := newFlags("resume")
 	budget := flags.Float64("budget", 0, "")
+	window := flags.Int64("context-window", 0, "")
 	a, err := c.one(ctx, flags, args)
 	if err != nil {
 		return err
@@ -424,6 +454,9 @@ func (c *client) resume(ctx context.Context, args []string) error {
 	req := &pb.ResumeSessionRequest{SessionId: a.CurrentSessionId}
 	if *budget > 0 {
 		req.BudgetUsd = budget
+	}
+	if *window > 0 {
+		req.AutoCompactTokens = window
 	}
 	if _, err := c.sessions.ResumeSession(ctx, req); err != nil {
 		return err
@@ -443,4 +476,57 @@ func (c *client) delete(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(c.out, "Deleted %d agent(s)\n", len(resp.DeletedAgentIds))
 	return nil
+}
+
+func (c *client) picture(ctx context.Context, args []string) error {
+	flags := newFlags("picture")
+	agent := flags.String("agent", os.Getenv("AGENTD_AGENT_ID"), "")
+	file := flags.String("file", "", "")
+	n := 1
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); name == "file" && arg[0] == '-' {
+			n = 0
+		}
+	}
+	names, err := c.parse(flags, args, n)
+	if err != nil {
+		return err
+	}
+	if *agent == "" {
+		return errors.New("say whose picture with --agent")
+	}
+	a, err := c.find(ctx, *agent)
+	if err != nil {
+		return err
+	}
+	req := &pb.SetPictureRequest{AgentId: a.Id}
+	if n == 1 {
+		req.Picture = &pb.SetPictureRequest_Name{Name: names[0]}
+	} else {
+		data, err := readPicture(*file)
+		if err != nil {
+			return err
+		}
+		req.Picture = &pb.SetPictureRequest_Data{Data: data}
+	}
+	if _, err := c.agents.SetPicture(ctx, req); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.out, "changed the picture of", a.Name)
+	return nil
+}
+
+// readPicture checks the size first, so that a wrong path cannot load a huge file.
+func readPicture(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, fmt.Errorf("%s is not an image file", path)
+	}
+	if info.Size() > 2<<20 {
+		return nil, fmt.Errorf("%s is larger than 2 MB", path)
+	}
+	return os.ReadFile(path)
 }

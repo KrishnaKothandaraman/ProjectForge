@@ -2,6 +2,8 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
 	"projectforge/modules/agentboard/harness"
@@ -19,7 +23,7 @@ func TestArgs(t *testing.T) {
 	args := strings.Join(h.args(harness.Options{
 		Model: "haiku", SystemPrompt: "be nice", AutoCompactTokens: 100_000, PriorCostUSD: 2, BudgetUSD: 18, ResumeID: "id",
 	}, "id"), " ")
-	for _, want := range []string{"--permission-mode auto", "--resume id", "--model haiku", "--append-system-prompt be nice", "--autocompact 100000", "--max-budget-usd 20.0000"} {
+	for _, want := range []string{"--permission-mode auto", "--resume id", "--model haiku", "--append-system-prompt be nice --system-prompt-snapshot off", "--autocompact 100000", "--max-budget-usd 20.0000"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing from %s", want, args)
 		}
@@ -59,14 +63,20 @@ func collect(s harness.Session) (events []harness.Event) {
 func TestTranslatesOutput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out")
 	err := os.WriteFile(path, []byte(`warning: not json
-{"type":"system","subtype":"init","session_id":"s1"}
+{"type":"system","subtype":"init","session_id":"s1","model":"big[1m]"}
+{"type":"control_response","response":{"subtype":"error","error":"unknown request"}}
+{"type":"control_response","response":{"subtype":"success","response":{"rate_limits":null}}}
+{"type":"control_response","response":{"subtype":"success","response":{"rate_limits":{"limits":[{"kind":"weekly_scoped","percent":1,"scope":{"model":{"display_name":"Fable"}}},{"kind":"weekly_scoped","percent":1,"scope":null},{"kind":"weekly_all","percent":null},{"kind":"new","percent":3},{"kind":"weekly_all","percent":5,"resets_at":null,"scope":null},{"kind":"session","percent":43,"percent_precise":42.5,"resets_at":"2026-12-26T20:00:00+00:00"}]}}}}
 {"type":"user","isReplay":true,"uuid":"unknown","message":{"content":"x"}}
 {"type":"user","message":{"content":"synthetic"}}
-{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hm"},{"type":"thinking","thinking":""},{"type":"text","text":"hi"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
-{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"text","text":"subagent"}]}}
+{"type":"assistant","message":{"model":"big","usage":{"input_tokens":1,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":4000},"content":[{"type":"thinking","thinking":"hm"},{"type":"thinking","thinking":""},{"type":"text","text":"hi"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"assistant","parent_tool_use_id":"t1","message":{"model":"small","usage":{"input_tokens":7},"content":[{"type":"text","text":"subagent"}]}}
 {"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]}]}}
+{"type":"assistant","message":{"model":"big","usage":{"input_tokens":321},"content":[]}}
+{"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0},"content":[]}}
 {"type":"system","subtype":"compact_boundary"}
-{"type":"result","subtype":"success","stop_reason":"end_turn","total_cost_usd":1.5,"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}
+{"type":"assistant","message":{"model":"big","usage":{"input_tokens":321},"content":[]}}
+{"type":"result","subtype":"success","stop_reason":"end_turn","total_cost_usd":1.5,"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4},"modelUsage":{"big[1m]":{"contextWindow":1000000},"big":{"contextWindow":200000},"small":{"contextWindow":5}}}
 {"type":"result","subtype":"success","stop_reason":"max_tokens","total_cost_usd":0.25}
 {"type":"result","subtype":"success","stop_reason":"refusal","total_cost_usd":0.25}
 {"type":"result","subtype":"error_max_turns","total_cost_usd":0.25}
@@ -81,17 +91,27 @@ func TestTranslatesOutput(t *testing.T) {
 	}
 	first := ended(pb.StopReason_STOP_REASON_END_TURN, "", 0.5)
 	first.Usage.InputTokens, first.Usage.OutputTokens = 6, 4
+	overBudget := ended(pb.StopReason_STOP_REASON_ERROR, "error_max_budget_usd", 0)
+	overBudget.BudgetSpent = true
 	want := []harness.Event{
 		harness.SessionStarted{ID: "s1"}, harness.TurnStarted{},
+		harness.LimitsReported{Limits: &pb.AccountLimits{Limits: []*pb.AccountLimit{
+			{Name: "5 hours", UsedPercent: 42.5, ResetTime: timestamppb.New(time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC))},
+			{Name: "Weekly", UsedPercent: 5},
+			{Name: "Fable weekly", UsedPercent: 1},
+		}}},
+		harness.ContextUsed{Tokens: 321},
 		harness.Thought{Text: "hm"}, harness.Text{Text: "hi"},
 		harness.ToolCall{ID: "t1", Title: "Bash", Input: map[string]any{"command": "ls"}},
 		harness.ToolResult{ID: "t1", Output: "a\nb", Failed: true},
 		harness.Compacted{},
+		harness.ContextUsed{Tokens: 321},
+		harness.ContextUsed{Window: 1_000_000},
 		first,
 		ended(pb.StopReason_STOP_REASON_MAX_TOKENS, "", 0.25), // The total went down, so it was reset.
 		ended(pb.StopReason_STOP_REASON_REFUSAL, "", 0),
 		ended(pb.StopReason_STOP_REASON_MAX_TURN_REQUESTS, "", 0),
-		ended(pb.StopReason_STOP_REASON_ERROR, "error_max_budget_usd", 0),
+		overBudget,
 		ended(pb.StopReason_STOP_REASON_CANCELLED, "", 0),
 	}
 	got := collect(s)
@@ -108,6 +128,19 @@ func TestTranslatesOutput(t *testing.T) {
 	}
 	if s.Send("m", "late") == nil || s.Interrupt() == nil {
 		t.Error("sending to an exited process succeeded")
+	}
+}
+
+// The window is that of the model that answered, even after a switch.
+func TestWindow(t *testing.T) {
+	var l line
+	if err := json.Unmarshal([]byte(`{"modelUsage":{"big":{"contextWindow":9},"small":{"contextWindow":5}}}`), &l); err != nil {
+		t.Fatal(err)
+	}
+	for call, want := range map[string]int64{"big": 9, "small": 5, "other": 0, "": 0} {
+		if got := (&session{sessionModel: "big", callModel: call}).window(l); got != want {
+			t.Errorf("window for %q = %d, want %d", call, got, want)
+		}
 	}
 }
 
@@ -137,5 +170,35 @@ func TestCloseKillsAProcessThatWillNotExit(t *testing.T) {
 func TestStartFailure(t *testing.T) {
 	if _, err := (&Harness{Command: []string{"/does/not/exist"}}).Start(context.Background(), harness.Options{}); err == nil {
 		t.Error("no error")
+	}
+}
+
+func TestParseLimits(t *testing.T) {
+	// As sent by Claude Code 2.1.358, without the fields that agentd ignores.
+	const fields = `"five_hour":{"utilization":52,"utilization_precise":51.9,"resets_at":"2026-12-26T19:10:00+00:00","limit_dollars":null},
+		"seven_day":{"utilization":5,"resets_at":null},"seven_day_opus":null,
+		"model_scoped":[{"display_name":"Fable","utilization":0,"utilization_precise":0,"resets_at":"2026-12-29T13:00:00+00:00"}]`
+	const list = `"limits":[{"kind":"session","percent":1},{"kind":"weekly_all","percent":2},
+		{"kind":"weekly_scoped","percent":3,"scope":{"model":{"display_name":"Fable"}}}]`
+	for name, test := range map[string]struct{ limits, want string }{
+		"fields":        {fields, "5 hours 51.9 19:10, Weekly 5, Fable weekly 0 13:00"},
+		"list":          {list, "5 hours 1, Weekly 2, Fable weekly 3"},
+		"both":          {fields + "," + list, "5 hours 51.9 19:10, Weekly 5, Fable weekly 0 13:00"},
+		"some fields":   {`"five_hour":null,"seven_day":{"utilization":null},"model_scoped":null,` + list, "5 hours 1, Weekly 2, Fable weekly 3"},
+		"nameless":      {`"model_scoped":[{"utilization":4},{"display_name":"X"}]`, ""},
+		"neither":       {`"five_hour":null,"limits":[]`, ""},
+		"unknown shape": {`"five_hour":7`, ""},
+	} {
+		var got []string
+		for _, l := range parseLimits(json.RawMessage(`{"rate_limits":{` + test.limits + `}}`)).GetLimits() {
+			text := fmt.Sprint(l.Name, " ", l.UsedPercent)
+			if l.ResetTime != nil {
+				text += l.ResetTime.AsTime().Format(" 15:04")
+			}
+			got = append(got, text)
+		}
+		if strings.Join(got, ", ") != test.want {
+			t.Errorf("%s = %q, want %q", name, got, test.want)
+		}
 	}
 }
