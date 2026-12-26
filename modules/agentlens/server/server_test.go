@@ -216,7 +216,7 @@ func start(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.server = New(ctx, st, pb.NewAgentServiceClient(conn), fstest.MapFS{"index.html": {Data: []byte("the app")}}, e.todos)
+	e.server = New(ctx, st, pb.NewAgentServiceClient(conn), fstest.MapFS{"index.html": {Data: []byte("the app")}}, e.todos, "sam")
 	e.server.retry = 20 * time.Millisecond
 	done := make(chan struct{})
 	go func() { e.server.Run(ctx); close(done) }()

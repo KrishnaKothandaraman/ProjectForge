@@ -293,18 +293,23 @@ func (s *Server) address(ctx context.Context, m *store.Message) (*pb.SendMessage
 	return req, nil
 }
 
-// introduce explains a channel to agents that are new in it.
+// introduce explains a channel to agents that do not know it yet. When agents have
+// to learn something new here, an upgrade of the database can set introduced again.
 func (s *Server) introduce(c *store.Channel, names []string) string {
 	agenda := c.TodoID
 	list := s.allTodos()
 	if i := slices.IndexFunc(list, func(t todos.Todo) bool { return t.ID == c.TodoID }); i >= 0 {
 		agenda = fmt.Sprintf("%q, in %s", list[i].Title, list[i].Path)
 	}
-	return fmt.Sprintf(`[About #%s, for those who are new here: it is a channel of the operator with %s.
+	operator := ""
+	if s.user != "" { // Without an @, which would address someone.
+		operator = " Address the operator in the same way, as " + strings.ReplaceAll(s.user, "@", "") + "."
+	}
+	return fmt.Sprintf(`[About #%s, for those who do not know this yet: it is a channel of the operator with %s.
 Agenda: %s
 Workspace: %s
-Everyone in the channel gets every message and every reply. Answer with agentctl reply. Put @ and a name in your text to address one member.
+Everyone in the channel gets every message and every reply. Answer with agentctl reply. Put @ and a name in your text to address one member.%s
 To start a message of your own here, use agentctl send --context "#%s" --to "Name,Other Name" with every member.]
 
-`, c.Name, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), c.Name)
+`, c.Name, strings.ReplaceAll(strings.Join(names, ", "), "@", ""), strings.ReplaceAll(agenda, "@", ""), s.todos.Workspace(c.TodoID), operator, c.Name)
 }

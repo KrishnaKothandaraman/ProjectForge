@@ -136,6 +136,9 @@ func TestChannelMessages(t *testing.T) {
 	if !strings.Contains(got.Text, "About #ops") || !strings.HasSuffix(got.Text, "\n\n@Canary hello") || strings.Count(got.Text, "@Canary") != 1 {
 		t.Errorf("first text = %q", got.Text)
 	}
+	if !strings.Contains(got.Text, "Address the operator in the same way, as sam.") {
+		t.Errorf("the operator's name is missing: %q", got.Text)
+	}
 	second := e.accepted(e.send(c.ID, "again", ""))
 	if second.Text != "again" {
 		t.Errorf("the channel was explained twice: %q", second.Text)

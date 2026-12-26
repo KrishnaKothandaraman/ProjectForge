@@ -95,6 +95,7 @@ type Server struct {
 	agents   pb.AgentServiceClient
 	static   fs.FS
 	todos    todos.Home
+	user     string        // Their name, or empty.
 	outbox   chan struct{} // signals a new pending message
 	retry    time.Duration
 	shutdown context.Context
@@ -110,9 +111,9 @@ type Server struct {
 }
 
 // New creates a server. ctx ends open browser streams.
-func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, static fs.FS, home todos.Home) *Server {
+func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, static fs.FS, home todos.Home, user string) *Server {
 	return &Server{
-		store: st, agents: agents, static: static, todos: home, shutdown: ctx, retry: time.Second,
+		store: st, agents: agents, static: static, todos: home, user: user, shutdown: ctx, retry: time.Second,
 		outbox: make(chan struct{}, 1), clients: map[chan []byte]bool{}, steps: map[string][]Step{},
 		limits: []Limit{},
 	}

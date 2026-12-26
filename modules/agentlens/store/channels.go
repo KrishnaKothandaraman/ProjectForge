@@ -96,11 +96,12 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	return channels, rows.Err()
 }
 
-// Reached returns the agents that have been sent a message of ours in a
-// conversation.
-func (s *Store) Reached(ctx context.Context, conversation string) ([]string, error) {
+// Reached returns the agents that have been sent a message of ours in a channel
+// since it needed explaining.
+func (s *Store) Reached(ctx context.Context, channel string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT deliveries.agent_id FROM deliveries
-		JOIN messages ON messages.id = message WHERE conversation = ?`, conversation)
+		JOIN messages ON messages.id = message JOIN channels ON channels.id = conversation
+		WHERE channels.id = ? AND number > introduced`, channel)
 	if err != nil {
 		return nil, err
 	}

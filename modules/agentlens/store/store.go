@@ -112,6 +112,10 @@ var upgrades = []string{
 	// How far the user has read each conversation. So far, all of it.
 	`CREATE TABLE reading (conversation TEXT PRIMARY KEY, read INTEGER NOT NULL);
 	INSERT INTO reading SELECT conversation, MAX(number) FROM messages GROUP BY conversation;`,
+	// The number of the last message before agents need a channel explained, again.
+	// This time they learn the user's name.
+	`ALTER TABLE channels ADD COLUMN introduced INTEGER NOT NULL DEFAULT 0;
+	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn

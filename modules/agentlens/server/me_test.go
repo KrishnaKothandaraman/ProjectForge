@@ -12,7 +12,7 @@ func TestMyPicture(t *testing.T) {
 	const path, png, gif = "/api/me/picture", "\x89PNG\r\n\x1a\n and more", "GIF89a and more"
 	e := start(t)
 	next := e.watch()
-	if u := next("the state", func(u update) bool { return u.Type == "state" }); u.Me == nil || u.Me.Picture != "" {
+	if u := next("the state", func(u update) bool { return u.Type == "state" }); u.Me == nil || *u.Me != (Me{Name: "sam"}) {
 		t.Fatalf("me before there is a picture = %+v", u.Me)
 	}
 	if code, _ := e.request("GET", path, ""); code != 404 {
@@ -36,7 +36,7 @@ func TestMyPicture(t *testing.T) {
 	for body, mediaType := range map[string]string{png: "image/png", gif: "image/gif"} {
 		code, answer := e.request("PUT", path, body, "Content-Type", "text/html")
 		var me Me
-		if err := json.Unmarshal([]byte(answer), &me); err != nil || code != 200 || me.Picture == "" || me.Picture == seen {
+		if err := json.Unmarshal([]byte(answer), &me); err != nil || code != 200 || me.Name != "sam" || me.Picture == "" || me.Picture == seen {
 			t.Fatalf("PUT = %d %s", code, answer)
 		}
 		seen = me.Picture

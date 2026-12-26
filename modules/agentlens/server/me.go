@@ -14,7 +14,8 @@ import (
 
 // Me is what the browser needs to know about the user.
 type Me struct {
-	Picture string `json:"picture"` // URL, or empty while there is none.
+	Name    string `json:"name,omitempty"` // Agents address the user with @ and this.
+	Picture string `json:"picture"`        // URL, or empty while there is none.
 }
 
 // pictureTypes are the ones that agentd takes for agents too.
@@ -23,9 +24,9 @@ var pictureTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"
 func (s *Server) me(ctx context.Context) (*Me, error) {
 	id, err := s.store.MyPictureID(ctx)
 	if err != nil || id == "" {
-		return &Me{}, err
+		return &Me{Name: s.user}, err
 	}
-	return &Me{Picture: "/api/me/picture?v=" + id}, nil
+	return &Me{Name: s.user, Picture: "/api/me/picture?v=" + id}, nil
 }
 
 func (s *Server) myPicture(w http.ResponseWriter, r *http.Request) {

@@ -103,6 +103,7 @@ A channel is a chat with several agents about one agenda item, and Fleet Chief i
 always in it. Creating one also creates its todo in `~/.agents/todos` (`-todos` names
 another directory) and its workspace, unless an existing todo is chosen. A message
 goes to all members. `@Name` says who should answer; without it, any of them may.
+Agents can address you with `@` and your user name (`-user` gives another name).
 Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 

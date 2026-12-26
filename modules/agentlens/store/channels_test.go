@@ -46,11 +46,43 @@ func TestChannels(t *testing.T) {
 	}
 }
 
+// After the upgrade, agents get the channels they know explained once more.
+func TestIntroduceAgain(t *testing.T) {
+	ctx, s := context.Background(), open(t)
+	c := &Channel{Name: "ops", Members: []string{"a_1"}}
+	if err := s.AddChannel(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	say := func(agentdID string, want int) {
+		t.Helper()
+		m := must[*Message](t)(s.AddOwn(ctx, c.ID, "hi"))
+		must[*Message](t)(s.Accept(ctx, m.ID, agentdID, []Recipient{{"a_1", "Ann"}}))
+		if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != want {
+			t.Errorf("reached after %s = %v", agentdID, got)
+		}
+	}
+	say("m_1", 1)
+	if _, err := s.db.Exec(`ALTER TABLE channels DROP COLUMN introduced; PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgrade(s.db, 5); err != nil {
+		t.Fatal(err)
+	}
+	if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != 0 {
+		t.Errorf("reached after the upgrade = %v", got)
+	}
+	say("m_2", 1)
+}
+
 func TestDeliveries(t *testing.T) {
 	ctx, s := context.Background(), open(t)
-	m := must[*Message](t)(s.AddOwn(ctx, "c_1", "hi"))
+	c := &Channel{Name: "ops"}
+	if err := s.AddChannel(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	m := must[*Message](t)(s.AddOwn(ctx, c.ID, "hi"))
 	must[*Message](t)(s.Accept(ctx, m.ID, "m_1", []Recipient{{"a_1", "Ann"}, {"a_2", "Bob"}}))
-	if got := must[[]string](t)(s.Reached(ctx, "c_1")); len(got) != 2 {
+	if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != 2 {
 		t.Fatalf("reached = %v", got)
 	}
 	for i, step := range []struct {
