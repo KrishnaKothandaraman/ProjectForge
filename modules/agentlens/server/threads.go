@@ -1,0 +1,84 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"projectforge/modules/agentlens/store"
+)
+
+// quote tells agents which message a thread is about, on one line. Without "@",
+// because a name in it must not count as tagging that agent.
+func (s *Server) quote(ctx context.Context, root string) (string, error) {
+	m, err := s.store.Message(ctx, root)
+	if m == nil || err != nil {
+		return "", err
+	}
+	const limit = 200
+	quoted := m.Text
+	if quoted == "" {
+		for _, a := range m.Attachments {
+			quoted += a.Name + " "
+		}
+	}
+	text := []rune(strings.Join(strings.Fields(strings.ReplaceAll(quoted, "@", "")), " "))
+	if len(text) > limit {
+		text = append(text[:limit], '…')
+	}
+	author := "the operator"
+	if m.AgentID != "" {
+		author = s.agentName(m.AgentID)
+	}
+	return fmt.Sprintf("[In the thread of this message from %s: %q]\n\n", author, string(text)), nil
+}
+
+func (s *Server) showThread(w http.ResponseWriter, r *http.Request) {
+	messages, err := s.store.Thread(r.Context(), r.PathValue("id"))
+	if err != nil {
+		slog.Error("read thread", "error", err)
+		respondError(w, http.StatusInternalServerError, "could not read the thread")
+		return
+	}
+	respond(w, http.StatusOK, messages)
+}
+
+func (s *Server) readThread(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Number int64 `json:"number"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxText)).Decode(&body); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	root, err := s.store.ReadThread(r.Context(), r.PathValue("id"), body.Number)
+	if err != nil {
+		slog.Error("mark thread as read", "error", err)
+		respondError(w, http.StatusInternalServerError, "could not update the thread")
+		return
+	}
+	if root != nil {
+		s.publishMessage(root)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// addOwn stores a message from the user, in the thread of root if it has one.
+func (s *Server) addOwn(ctx context.Context, conversation string, root *store.Message, p *post) (*store.Message, error) {
+	if root == nil {
+		m, err := s.store.AddOwn(ctx, conversation, p.Text, p.files...)
+		if err == nil {
+			s.publishMessage(m)
+		}
+		return m, err
+	}
+	m, changed, err := s.store.AddReply(ctx, root, p.Text, p.files...)
+	if err == nil {
+		s.publishMessage(m)
+		s.publishMessage(changed)
+	}
+	return m, err
+}

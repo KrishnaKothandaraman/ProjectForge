@@ -1,0 +1,44 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "agentd",
+    srcs = [
+        "agents.go",
+        "attachments.go",
+        "config.go",
+        "daemon.go",
+        "messages.go",
+        "pictures.go",
+        "prompt.go",
+        "serve.go",
+        "sessions.go",
+    ],
+    embedsrcs = glob(["pictures/*.png"]),
+    importpath = "projectforge/modules/agentboard/agentd",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "//modules/agentboard/harness",
+        "//modules/agentboard/harness/claude",
+        "//modules/agentboard/store",
+        "@org_golang_google_grpc//:go_default_library",
+        "@org_golang_google_grpc//codes:go_default_library",
+        "@org_golang_google_grpc//metadata:go_default_library",
+        "@org_golang_google_grpc//status:go_default_library",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//types/known/structpb:go_default_library",
+        "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
+    ],
+)
+
+go_test(
+    name = "agentd_test",
+    srcs = ["agentd_test.go"],
+    embed = [":agentd"],
+    deps = [
+        "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "//modules/agentboard/harness",
+        "//modules/agentboard/store",
+        "@org_golang_google_protobuf//types/known/timestamppb:go_default_library",
+    ],
+)

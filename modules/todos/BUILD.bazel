@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "todos",
+    srcs = ["todos.go"],
+    importpath = "projectforge/modules/todos",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "todos_test",
+    srcs = ["todos_test.go"],
+    embed = [":todos"],
+)

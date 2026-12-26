@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "agentctl_lib",
+    srcs = ["main.go"],
+    importpath = "projectforge/cmd/agentctl",
+    visibility = ["//visibility:private"],
+    deps = ["//modules/agentboard/ctl"],
+)
+
+go_binary(
+    name = "agentctl",
+    embed = [":agentctl_lib"],
+    visibility = ["//visibility:public"],
+)
