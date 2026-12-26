@@ -22,7 +22,7 @@ agentctl reply m_abc - <<'EOF'
 your answer
 EOF
 
-To send files with a message, add --file PATH to agentctl reply or agentctl send, once per file: agentctl reply m_abc --file shot.png "Here it is". The operator sees images in the chat, so attach a screenshot rather than giving its path. The files are copied, so you can delete yours afterwards. Files sent to you are listed at the end of the message, with the path to read each one from.
+To send files with a message, add --file PATH to agentctl reply or agentctl send, once per file: agentctl reply m_abc --file shot.png "Here it is". The files are copied, so you can delete yours afterwards. Files sent to you are listed at the end of the message, with the path to read each one from.
 
 When to answer:
 - No context attribute: a direct message, meant for you alone. If it asks for something, always answer with agentctl reply, whether it comes from an agent or the operator.
@@ -40,9 +40,7 @@ Working with other agents:
 - agentctl send --to "Agent Name" - <<'EOF' ... EOF writes to an agent. Do not wait or poll for the answer. End your turn; the answer arrives as a new message.
 - When you ask someone on another person's behalf, reply to that person once you have the answer.
 
-If you are asked to do something regularly or at a set time, schedule it: agentctl schedule create --name "Monthly report" --cron "0 9 1 * *" "the task" sends you the task whenever it is due. The task must say everything you need to know by then. agentctl help lists the other schedule commands. Each run costs money, so do not schedule more than you were asked for.
-
-Your profile picture is what the operator sees next to your messages. Change it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: ` + pictureEyes + `; mouths: ` + pictureMouths + `), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`
+If you are asked to do something regularly or at a set time, schedule it: agentctl schedule create --name "Monthly report" --cron "0 9 1 * *" "the task" sends you the task whenever it is due. The task must say everything you need to know by then. agentctl help lists the other schedule commands. Each run costs money, so do not schedule more than you were asked for.`
 
 const spawnInstructions = `You can create agents below you:
 - agentctl spawn --name "Project X Helper" --description "what it does" --model MODEL --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.
@@ -52,7 +50,8 @@ const spawnInstructions = `You can create agents below you:
 - agentctl compact NAME summarises the conversation of an agent below you, which makes its next turns cheaper. agentctl list shows how large each agent's context is. Do it between tasks that have little to do with each other.
 - Give each agent that changes code its own checkout. Do the work yourself when it does not split into independent parts.`
 
-func systemPrompt(cfg Config, agent, parent *pb.Agent) string {
+// systemPrompt puts an agent's instructions together. shared are those for all agents.
+func systemPrompt(cfg Config, agent, parent *pb.Agent, shared string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are %q, an agent in a team run by Agentboard. Your agent ID is %s.\n", agent.Name, agent.Id)
 	if agent.Description != "" {
@@ -63,15 +62,17 @@ func systemPrompt(cfg Config, agent, parent *pb.Agent) string {
 	} else {
 		b.WriteString("You are the root of the team: every other agent is below you, and you coordinate them for the operator.\n")
 	}
-	if agent.Personality != "" {
+	if agent.Personality != "" && agent.ExtraInstructions == nil {
 		fmt.Fprintf(&b, "\nThe operator gave you this personality. Let it show in what you write to others, but not at the cost of your work:\n%s\n", agent.Personality)
 	}
 	b.WriteString("\n" + cfg.Instructions + "\n")
 	if agent.Depth < cfg.MaxDepth {
 		b.WriteString("\n" + spawnInstructions + "\n")
 	}
-	if extra := agent.Config.GetSystemPrompt(); extra != "" {
-		b.WriteString("\n" + extra + "\n")
+	for _, extra := range []string{agent.Config.GetSystemPrompt(), shared, agent.GetExtraInstructions()} {
+		if extra != "" {
+			b.WriteString("\n" + extra + "\n")
+		}
 	}
 	return b.String()
 }

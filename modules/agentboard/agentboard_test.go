@@ -1318,6 +1318,62 @@ func TestPersonality(t *testing.T) {
 	set(e.ctx, lead, strings.Repeat("é", 10_001), codes.InvalidArgument)
 }
 
+func TestInstructions(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", nil)
+	set := func(ctx context.Context, text string, want codes.Code) {
+		t.Helper()
+		_, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: lead.Id, ExtraInstructions: &text})
+		e.code(err, want)
+	}
+	share := func(ctx context.Context, text string, want codes.Code) {
+		t.Helper()
+		_, err := e.agents.SetSharedInstructions(ctx, &pb.SetSharedInstructionsRequest{Text: text})
+		e.code(err, want)
+	}
+	// Each change reaches an idle agent with its next message, and nothing else
+	// starts a new process.
+	last := e.pid(lead)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	restarted := func(want bool) {
+		t.Helper()
+		pid := e.pid(lead)
+		e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+		if (pid != last) != want {
+			t.Errorf("new process = %v, want %v", pid != last, want)
+		}
+		last = pid
+	}
+	if e.get(lead).ExtraInstructions != nil {
+		t.Error("a new agent has extra instructions")
+	}
+	set(e.ctx, "", codes.OK)
+	if e.get(lead).ExtraInstructions == nil {
+		t.Error("empty instructions do not count as set")
+	}
+	restarted(true)
+	set(e.ctx, " Be brief. ", codes.OK)
+	if got := e.get(lead).GetExtraInstructions(); got != "Be brief." {
+		t.Errorf("extra instructions = %q", got)
+	}
+	restarted(true)
+	set(e.ctx, "Be brief.", codes.OK)
+	restarted(false)
+	share(e.ctx, "For all.", codes.OK)
+	restarted(true)
+	share(e.ctx, " For all.", codes.OK)
+	restarted(false)
+
+	long := strings.Repeat("é", 50_001)
+	set(e.ctx, long, codes.InvalidArgument)
+	share(e.ctx, long, codes.InvalidArgument)
+	for _, agent := range []*pb.Agent{lead, e.chief} {
+		set(e.as(agent), "x", codes.PermissionDenied)
+		share(e.as(agent), "x", codes.PermissionDenied)
+	}
+}
+
 func TestPictures(t *testing.T) {
 	t.Parallel()
 	e := start(t)

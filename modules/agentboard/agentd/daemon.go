@@ -58,6 +58,7 @@ type Daemon struct {
 	crashes  map[string]int         // in a row, by agent ID
 	compacts map[string]*compaction // requested ones, by agent ID
 	limits   *pb.AccountLimits      // as last reported by any process
+	shared   string                 // Instructions for every agent.
 	closing  bool
 	ticked   time.Time     // when runDue last ran
 	awake    time.Time     // when agentd started or the machine woke up
@@ -114,6 +115,9 @@ func (d *Daemon) recover(ctx context.Context) error {
 			return err
 		}
 		d.limits = limits
+		if d.shared, err = tx.SharedInstructions(ctx); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		agents, err := tx.Agents(ctx, false)
 		if err != nil {
 			return err
@@ -479,7 +483,7 @@ func (d *Daemon) load(ctx context.Context, agent *pb.Agent, h harness.Harness) (
 	running, err := h.Start(ctx, harness.Options{
 		Cwd:               session.Cwd,
 		Model:             agent.Config.Model,
-		SystemPrompt:      systemPrompt(d.cfg, agent, parent) + renames(agents),
+		SystemPrompt:      systemPrompt(d.cfg, agent, parent, d.shared) + renames(agents),
 		Env:               map[string]string{"AGENTD_AGENT_ID": agent.Id, "AGENTD_SOCKET": d.socket, "PATH": path},
 		ResumeID:          session.HarnessSessionId,
 		PriorCostUSD:      session.Usage.GetCostUsd(),

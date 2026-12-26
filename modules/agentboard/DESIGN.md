@@ -308,14 +308,21 @@ until they reset. Those are therefore only as fresh as the latest process start.
   The built-in ones are faces named EYES-MOUTH, and `chief` for the Administrator.
   On start, an agent whose built-in picture no longer exists gets a new one.
 - Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`, `account_limits`,
-  `schedules`, `runs`
+  `schedules`, `runs`, `shared_instructions`
 - Every change is written with its event in one transaction, so a client that
   reconnects with its last `sequence` misses nothing.
 - agentd runs as a systemd user unit. Stopping it stops its agents. On start,
   interrupted turns end with `STOP_REASON_ERROR` and agents return to idle.
-- An agent's personality is part of its instructions, which a process reads only
-  when it starts. A change therefore closes the process once the agent is idle, and
-  the next message resumes the session in a new one.
+- A process reads its agent's instructions only when it starts. A change to them
+  therefore closes the process once the agent is idle, and the next message resumes
+  the session in a new one.
+- A program on top of agentd can add to the instructions, without agentd reading what
+  it says: `SetSharedInstructions` for all agents, also future ones, and
+  `extra_instructions` in `UpdateAgent` for one. Both are optional and only for the
+  operator. They are stored, so agents have them while that program is down, and they
+  leave the `system_prompt` given at spawn alone.
+- `personality` is on its way out. It is ignored once an agent has
+  `extra_instructions`, even empty ones.
 - A resumed agent gets the current instructions, not those it started with, so
   updates to agentd reach existing agents once their process restarts.
 - Idle processes are unloaded after a while and resumed by the next message.

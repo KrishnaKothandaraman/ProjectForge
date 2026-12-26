@@ -46,6 +46,12 @@ service AgentService {
   rpc ReplyMessage(ReplyMessageRequest) returns (ReplyMessageResponse);
   rpc GetMessage(GetMessageRequest) returns (GetMessageResponse);
 
+  // Replaces a text that is added to the instructions of every agent, also of those
+  // created later. It is for what a program on top of agentd wants agents to know,
+  // and agentd does not read it. Empty at first. Only the operator may change it.
+  // Agents get the new text with their next message, after a running turn.
+  rpc SetSharedInstructions(SetSharedInstructionsRequest) returns (SetSharedInstructionsResponse);
+
   // How much of the account's usage limits is spent. All agents share them.
   rpc GetAccountLimits(GetAccountLimitsRequest) returns (GetAccountLimitsResponse);
 
@@ -145,6 +151,10 @@ message Agent {
   // Set while a compaction is waiting or running, also one that the harness started
   // by itself.
   CompactionStatus compaction = 20;
+  // More instructions for this agent from a program on top of agentd, which does not
+  // read them. They follow config.system_prompt and the shared ones. Once set, even
+  // if empty, personality is no longer part of the instructions.
+  optional string extra_instructions = 21;
 }
 
 message CompactionStatus {
@@ -304,7 +314,17 @@ message UpdateAgentRequest {
   // Nothing else about the agent changes. A running turn finishes with the old
   // name in its instructions.
   optional string name = 5;
+  // Replaces the agent's extra_instructions, at most 50,000 characters. Only the
+  // operator may do it. A running turn finishes with the old ones.
+  optional string extra_instructions = 6;
 }
+
+message SetSharedInstructionsRequest {
+  // At most 50,000 characters. Empty removes them.
+  string text = 1;
+}
+
+message SetSharedInstructionsResponse {}
 
 message UpdateAgentResponse {
   Agent agent = 1;
