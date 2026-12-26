@@ -31,8 +31,16 @@ copies onto replies without reading.
 - An **agent** is a durable identity: ID, unique name, parent, settings.
 - A **session** is one conversation. An agent has one current session and may
   have older ones.
-- agentd creates the **Fleet Chief** at first start. It is the root of the tree.
-- Maximum depth is 2: Fleet Chief (0), lead (1), helper (2). Helpers cannot
+- agentd creates the root of the tree at first start and calls it
+  **Administrator**, or `chief` from its configuration. Afterwards it knows the root
+  by having no parent, so a new name never leads to a second one.
+- The operator can rename any agent (`UpdateAgent`, or `agentctl rename`). Only the
+  name changes. `former_names` keeps the old one, so that `agentctl` can answer
+  it with the new one. Agents learn of it without a turn of their own: those with a
+  process from a line below the next message they get, others from their
+  instructions. The renamed agent gets new instructions, like after a change of
+  personality.
+- Maximum depth is 2: Administrator (0), lead (1), helper (2). Helpers cannot
   spawn.
 - Agents can stop or delete only their own descendants. The operator can stop
   or delete anyone. Both cascade to the whole subtree.
@@ -62,7 +70,7 @@ occasionally see one twice.
 An agent sees each message in an envelope:
 
 ```text
-<message id="m_7f3a" from="Fleet Chief" from_type="agent" context="#fire-journey" tagged="you">
+<message id="m_7f3a" from="Administrator" from_type="agent" context="#fire-journey" tagged="you">
 Where are you blocked?
 </message>
 ```
@@ -87,14 +95,14 @@ updates, so a UI can show what an agent is doing.
 A message to an idle agent wakes it. Sending never blocks: the sender ends its
 turn and is woken by the reply.
 
-### Example: "@Fleet Chief, ask Agent Lead where they are blocked"
+### Example: "@Administrator, ask Agent Lead where they are blocked"
 
 1. AgentLens calls `SendMessage` to every agent in the channel.
-2. The Chief runs `agentctl list --filter "agent lead"`, then `agentctl send`.
+2. The Administrator runs `agentctl list --filter "agent lead"`, then `agentctl send`.
 3. `WatchEvents` reports the new message. AgentLens opens the
-   Agent Lead <> Fleet Chief DM.
-4. The Lead replies, which wakes the Chief.
-5. The Chief replies to the first message. Its metadata puts the answer in the
+   Agent Lead <> Administrator DM.
+4. The Lead replies, which wakes the Administrator.
+5. The Administrator replies to the first message. Its metadata puts the answer in the
    right channel.
 
 ### Channel rules, for AgentLens
@@ -127,6 +135,7 @@ agentctl attach NAME_OR_ID      # follow an agent's output
 agentctl cancel NAME_OR_ID
 agentctl stop NAME_OR_ID
 agentctl resume NAME_OR_ID
+agentctl rename NAME_OR_ID NEW_NAME # operator only
 agentctl delete NAME_OR_ID
 ```
 
@@ -142,7 +151,7 @@ the tree.
 | `opus` | Hard tasks |
 | `fable` | Only when the human operator explicitly asks for or approves it |
 
-The Fleet Chief uses Claude Code's own default model. `spawn_model` in a harness's
+The Administrator uses Claude Code's own default model. `spawn_model` in a harness's
 settings changes the default for spawned agents. The rule for `fable` is an
 instruction to the agents, not a check in agentd. Enforcing it needs the
 permission requests that come later.
@@ -232,7 +241,7 @@ until they reset. Those are therefore only as fresh as the latest process start.
   long as the messages, which are never deleted.
 - Agents' pictures: `~/.agents/agentboard/pictures`. A new agent gets the built-in
   one that the fewest others have. A picture of its own is deleted once replaced.
-  The built-in ones are faces named EYES-MOUTH, and `chief` for the Fleet Chief.
+  The built-in ones are faces named EYES-MOUTH, and `chief` for the Administrator.
   On start, an agent whose built-in picture no longer exists gets a new one.
 - Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`
 - Every change is written with its event in one transaction, so a client that

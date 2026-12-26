@@ -143,7 +143,7 @@ func setDelivery(ctx context.Context, tx *sql.Tx, e Event) (*Message, error) {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO deliveries VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT DO UPDATE SET status = excluded.status, error = excluded.error`,
+		ON CONFLICT DO UPDATE SET agent_name = excluded.agent_name, status = excluded.status, error = excluded.error`,
 		id, e.Recipient.AgentID, e.Recipient.Name, e.Status, e.Error); err != nil {
 		return nil, err
 	}

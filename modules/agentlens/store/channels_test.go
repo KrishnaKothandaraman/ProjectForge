@@ -95,7 +95,7 @@ func TestDeliveries(t *testing.T) {
 		{Recipient{"a_1", "Ann"}, Read, "", Sent, ""},
 		{Recipient{"a_2", "Bob"}, Delivered, "", Delivered, ""},
 		{Recipient{"a_2", "Bob"}, Read, "", Read, ""},
-		{Recipient{"a_2", "Bob"}, Failed, "stopped", Failed, "Bob: stopped"},
+		{Recipient{"a_2", "Robert"}, Failed, "stopped", Failed, "Robert: stopped"}, // Renamed.
 	} {
 		if _, err := s.Apply(ctx, "d", int64(i+1), Event{AgentdID: "m_1", Status: step.status, Error: step.err, Recipient: step.to}); err != nil {
 			t.Fatal(err)

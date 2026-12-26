@@ -94,9 +94,9 @@ func sender(caller *pb.Agent, client string) *pb.Participant {
 }
 
 func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb.SpawnAgentResponse, error) {
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return nil, status.Error(codes.InvalidArgument, "name is required")
+	name, err := checkName(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	if cwd := req.Config.GetCwd(); cwd != "" && !filepath.IsAbs(cwd) {
 		return nil, status.Errorf(codes.InvalidArgument, "cwd %q is not an absolute path", cwd)
@@ -118,7 +118,7 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 		if err != nil {
 			return nil, err
 		}
-		parentID = agents[0].Id // The Fleet Chief is always the first.
+		parentID = agents[0].Id // The root agent is always the first.
 	}
 	parent, err := d.agent(ctx, parentID)
 	if err != nil {
@@ -153,11 +153,8 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 		resp.Message = &pb.Message{Sender: sender(caller, ""), Text: req.InitialMessage}
 		return tx.addMessage(resp.Message, []string{resp.Agent.Id}, "")
 	})
-	if errors.Is(err, store.ErrConflict) {
-		return nil, status.Errorf(codes.AlreadyExists, "an agent named %q already exists", name)
-	}
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(err, name)
 	}
 	d.pump()
 	return resp, nil
@@ -189,7 +186,7 @@ func (d *Daemon) ListAgents(ctx context.Context, req *pb.ListAgentsRequest) (*pb
 			}
 			below[a.Id] = true
 		}
-		if strings.Contains(strings.ToLower(a.Name+"\n"+a.Description), filter) &&
+		if strings.Contains(strings.ToLower(a.Name+"\n"+strings.Join(a.FormerNames, "\n")+"\n"+a.Description), filter) &&
 			(len(req.States) == 0 || slices.Contains(req.States, a.State)) {
 			resp.Agents = append(resp.Agents, a)
 		}

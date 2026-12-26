@@ -3,7 +3,7 @@
 // It obeys lines in a message that start with "!":
 //
 //	!say TEXT     print assistant text
-//	!sh COMMAND   run a tool; $MSG_ID is the last message read
+//	!sh COMMAND   run a tool; $MSG is the last message read, $MSG_ID its ID
 //	!cost USD     make the turn cost more
 //	!context N    make a model call with N tokens of context
 //	!compact      compact the context
@@ -109,6 +109,7 @@ func Main() {
 		var todo []string
 		read := func(in input) {
 			emit(object{"type": "user", "uuid": in.UUID, "isReplay": true, "message": object{"content": in.Message.Content}})
+			os.Setenv("MSG", in.Message.Content)
 			if m := messageID.FindStringSubmatch(in.Message.Content); m != nil {
 				os.Setenv("MSG_ID", m[1])
 			}

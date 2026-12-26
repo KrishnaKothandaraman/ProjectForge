@@ -193,11 +193,28 @@ func (d *Daemon) UpdateAgent(ctx context.Context, req *pb.UpdateAgentRequest) (*
 		changed = changed || spent(agent) > 0
 		agent.CostUsdAtReset = agent.Usage.GetCostUsd()
 	}
+	oldName := agent.Name
+	if req.Name != nil {
+		if err := d.operatorOnly(ctx); err != nil {
+			return nil, err
+		}
+		name, err := checkName(*req.Name)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || name != oldName
+		rename(agent, name)
+	}
 	if !changed {
 		return &pb.UpdateAgentResponse{Agent: agent}, nil
 	}
 	if err := d.write(ctx, func(tx *txn) error { return d.applyBudget(tx, agent) }); err != nil {
-		return nil, err
+		return nil, nameTaken(err, agent.Name)
+	}
+	if !strings.EqualFold(oldName, agent.Name) {
+		for _, p := range d.live {
+			p.news += renamed(oldName, agent.Name)
+		}
 	}
 	if p := d.live[agent.Id]; p != nil {
 		p.stale = true
@@ -241,7 +258,7 @@ func (d *Daemon) stopForBudget(tx *txn, agent *pb.Agent) error {
 func (d *Daemon) operatorOnly(ctx context.Context) error {
 	caller, err := d.caller(ctx)
 	if err == nil && caller != nil {
-		err = status.Error(codes.PermissionDenied, "only the operator can change or reset a budget, or change a context window")
+		err = status.Error(codes.PermissionDenied, "only the operator can rename an agent, change or reset a budget, or change a context window")
 	}
 	return err
 }

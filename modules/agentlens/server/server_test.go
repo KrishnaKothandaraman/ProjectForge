@@ -79,7 +79,7 @@ func (f *fakeAgentd) GetAccountLimits(ctx context.Context, req *pb.GetAccountLim
 }
 
 func (f *fakeAgentd) UpdateAgent(_ context.Context, req *pb.UpdateAgentRequest) (*pb.UpdateAgentResponse, error) {
-	changed := &pb.Agent{Id: req.AgentId, Personality: req.GetPersonality(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}, Usage: &pb.Usage{CostUsd: 3}}
+	changed := &pb.Agent{Id: req.AgentId, Name: req.GetName(), Personality: req.GetPersonality(), Config: &pb.AgentConfig{BudgetUsd: req.BudgetUsd}, Usage: &pb.Usage{CostUsd: 3}}
 	if req.ResetSpent {
 		changed.CostUsdAtReset = 2.5
 	}
@@ -423,6 +423,7 @@ func TestProfiles(t *testing.T) {
 			t.Errorf("%s %s = %d %s; want %d %s", method, target, status, got, wantStatus, want)
 		}
 	}
+	check("PATCH", "a_fox", `{"name":"Wolf"}`, 200, `"name":"Wolf"`)
 	check("PATCH", "a_fox", `{"personality":"Dry wit"}`, 200, `"personality":"Dry wit"`)
 	check("PATCH", "a_fox", `{"personality":""}`, 200, `"personality":""`)
 	check("PATCH", "a_fox", `{"budgetUsd":30.5}`, 200, `"budgetUsd":30.5`)
@@ -436,7 +437,7 @@ func TestProfiles(t *testing.T) {
 	check("PUT", "a_fox/picture", "", 400, `"error"`)
 	check("PUT", "a_fox/picture", strings.Repeat("x", maxPictureSize+1), 400, "2 MB")
 	check("PUT", "a_lost/picture", "new", 404, `"error"`)
-	for code, want := range map[codes.Code]int{codes.InvalidArgument: 400, codes.NotFound: 404, codes.Unavailable: 502} {
+	for code, want := range map[codes.Code]int{codes.InvalidArgument: 400, codes.AlreadyExists: 409, codes.NotFound: 404, codes.Unavailable: 502} {
 		e.agentd.mu.Lock()
 		e.agentd.refuse = status.Error(code, "no")
 		e.agentd.mu.Unlock()

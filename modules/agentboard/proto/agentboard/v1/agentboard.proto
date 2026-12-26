@@ -85,9 +85,9 @@ message Agent {
   string id = 1;
   // Human-readable and unique among agents that are not deleted.
   string name = 2;
-  // Empty only for the Fleet Chief.
+  // Empty only for the root agent.
   string parent_id = 3;
-  // 0 for the Fleet Chief, 1 for its children, 2 for its grandchildren.
+  // 0 for the root agent, 1 for its children, 2 for its grandchildren.
   int32 depth = 4;
   string description = 5;
   AgentState state = 6;
@@ -112,6 +112,9 @@ message Agent {
   // usage.cost_usd when the operator last reset the spending. Only what was spent
   // since then counts against the budget.
   double cost_usd_at_reset = 18;
+  // What the agent was called before, oldest first. Another agent may have taken
+  // such a name since.
+  repeated string former_names = 19;
 }
 
 message Picture {
@@ -129,8 +132,8 @@ message Picture {
 message AgentConfig {
   // Name of a harness in the daemon config, such as "claude" or "codex".
   string harness = 1;
-  // Defaults to the harness's spawn_model setting. Empty only for the Fleet
-  // Chief, which uses the CLI's own default.
+  // Defaults to the harness's spawn_model setting. Empty only for the root
+  // agent, which uses the CLI's own default.
   string model = 2;
   // Absolute working directory. Defaults to the parent's.
   string cwd = 3;
@@ -149,9 +152,10 @@ message Usage {
 }
 
 message SpawnAgentRequest {
+  // At most 100 characters on one line, without commas and not starting with "@".
   string name = 1;
   string description = 2;
-  // Defaults to the caller, or to the Fleet Chief for the operator. An agent
+  // Defaults to the caller, or to the root agent for the operator. An agent
   // may only spawn under itself.
   string parent_id = 3;
   AgentConfig config = 4;
@@ -174,7 +178,7 @@ message GetAgentResponse {
 }
 
 message ListAgentsRequest {
-  // Case-insensitive substring of the name or description.
+  // Case-insensitive substring of the name, a former name or the description.
   string filter = 1;
   // Only descendants of this agent.
   string ancestor_id = 2;
@@ -242,6 +246,10 @@ message UpdateAgentRequest {
   // the total. Only the operator may do it, also during a turn, whose whole cost
   // then counts as new. Resumes an agent that was stopped for its budget.
   bool reset_spent = 4;
+  // Renames the agent, by the same rules as at spawn. Only the operator may do it.
+  // Nothing else about the agent changes. A running turn finishes with the old
+  // name in its instructions.
+  optional string name = 5;
 }
 
 message UpdateAgentResponse {

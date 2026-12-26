@@ -100,15 +100,16 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Name        *string  `json:"name"`
 		Personality *string  `json:"personality"`
 		BudgetUSD   *float64 `json:"budgetUsd"`
 		ResetSpent  bool     `json:"resetSpent"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body); err != nil || body.Personality == nil && body.BudgetUSD == nil && !body.ResetSpent {
-		respondError(w, http.StatusBadRequest, "send JSON with a personality, a budgetUsd in dollars or resetSpent")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileJSON)).Decode(&body); err != nil || body.Name == nil && body.Personality == nil && body.BudgetUSD == nil && !body.ResetSpent {
+		respondError(w, http.StatusBadRequest, "send JSON with a name, a personality, a budgetUsd in dollars or resetSpent")
 		return
 	}
-	resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Personality: body.Personality, BudgetUsd: body.BudgetUSD, ResetSpent: body.ResetSpent})
+	resp, err := s.agents.UpdateAgent(r.Context(), &pb.UpdateAgentRequest{AgentId: id, Name: body.Name, Personality: body.Personality, BudgetUsd: body.BudgetUSD, ResetSpent: body.ResetSpent})
 	respondAgent(w, resp.GetAgent(), err)
 }
 
@@ -120,6 +121,8 @@ func respondAgent(w http.ResponseWriter, a *pb.Agent, err error) {
 		respond(w, http.StatusOK, toAgent(a))
 	case codes.InvalidArgument:
 		respondError(w, http.StatusBadRequest, status.Convert(err).Message())
+	case codes.AlreadyExists:
+		respondError(w, http.StatusConflict, status.Convert(err).Message())
 	case codes.NotFound:
 		respondError(w, http.StatusNotFound, "unknown agent")
 	default:

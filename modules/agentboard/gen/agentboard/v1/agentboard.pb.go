@@ -263,9 +263,9 @@ type Agent struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Human-readable and unique among agents that are not deleted.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// Empty only for the Fleet Chief.
+	// Empty only for the root agent.
 	ParentId string `protobuf:"bytes,3,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
-	// 0 for the Fleet Chief, 1 for its children, 2 for its grandchildren.
+	// 0 for the root agent, 1 for its children, 2 for its grandchildren.
 	Depth       int32      `protobuf:"varint,4,opt,name=depth,proto3" json:"depth,omitempty"`
 	Description string     `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
 	State       AgentState `protobuf:"varint,6,opt,name=state,proto3,enum=agentboard.v1.AgentState" json:"state,omitempty"`
@@ -290,8 +290,11 @@ type Agent struct {
 	// usage.cost_usd when the operator last reset the spending. Only what was spent
 	// since then counts against the budget.
 	CostUsdAtReset float64 `protobuf:"fixed64,18,opt,name=cost_usd_at_reset,json=costUsdAtReset,proto3" json:"cost_usd_at_reset,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// What the agent was called before, oldest first. Another agent may have taken
+	// such a name since.
+	FormerNames   []string `protobuf:"bytes,19,rep,name=former_names,json=formerNames,proto3" json:"former_names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -450,6 +453,13 @@ func (x *Agent) GetCostUsdAtReset() float64 {
 	return 0
 }
 
+func (x *Agent) GetFormerNames() []string {
+	if x != nil {
+		return x.FormerNames
+	}
+	return nil
+}
+
 type Picture struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Changes whenever the image does.
@@ -527,8 +537,8 @@ type AgentConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of a harness in the daemon config, such as "claude" or "codex".
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
-	// Defaults to the harness's spawn_model setting. Empty only for the Fleet
-	// Chief, which uses the CLI's own default.
+	// Defaults to the harness's spawn_model setting. Empty only for the root
+	// agent, which uses the CLI's own default.
 	Model string `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	// Absolute working directory. Defaults to the parent's.
 	Cwd          string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
@@ -682,10 +692,11 @@ func (x *Usage) GetCostEstimated() bool {
 }
 
 type SpawnAgentRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// Defaults to the caller, or to the Fleet Chief for the operator. An agent
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most 100 characters on one line, without commas and not starting with "@".
+	Name        string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// Defaults to the caller, or to the root agent for the operator. An agent
 	// may only spawn under itself.
 	ParentId string       `protobuf:"bytes,3,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
 	Config   *AgentConfig `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
@@ -903,7 +914,7 @@ func (x *GetAgentResponse) GetAgent() *Agent {
 
 type ListAgentsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Case-insensitive substring of the name or description.
+	// Case-insensitive substring of the name, a former name or the description.
 	Filter string `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Only descendants of this agent.
 	AncestorId string `protobuf:"bytes,2,opt,name=ancestor_id,json=ancestorId,proto3" json:"ancestor_id,omitempty"`
@@ -1411,7 +1422,11 @@ type UpdateAgentRequest struct {
 	// Counts the spending against the budget from 0 again. The agent's usage keeps
 	// the total. Only the operator may do it, also during a turn, whose whole cost
 	// then counts as new. Resumes an agent that was stopped for its budget.
-	ResetSpent    bool `protobuf:"varint,4,opt,name=reset_spent,json=resetSpent,proto3" json:"reset_spent,omitempty"`
+	ResetSpent bool `protobuf:"varint,4,opt,name=reset_spent,json=resetSpent,proto3" json:"reset_spent,omitempty"`
+	// Renames the agent, by the same rules as at spawn. Only the operator may do it.
+	// Nothing else about the agent changes. A running turn finishes with the old
+	// name in its instructions.
+	Name          *string `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1472,6 +1487,13 @@ func (x *UpdateAgentRequest) GetResetSpent() bool {
 		return x.ResetSpent
 	}
 	return false
+}
+
+func (x *UpdateAgentRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
 }
 
 type UpdateAgentResponse struct {
@@ -4079,7 +4101,7 @@ var File_agentboard_v1_agentboard_proto protoreflect.FileDescriptor
 
 const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\n" +
-	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xef\x05\n" +
+	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x92\x06\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -4101,7 +4123,8 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\apicture\x18\x0f \x01(\v2\x16.agentboard.v1.PictureR\apicture\x12%\n" +
 	"\x0econtext_tokens\x18\x10 \x01(\x03R\rcontextTokens\x12%\n" +
 	"\x0econtext_window\x18\x11 \x01(\x03R\rcontextWindow\x12)\n" +
-	"\x11cost_usd_at_reset\x18\x12 \x01(\x01R\x0ecostUsdAtReset\"U\n" +
+	"\x11cost_usd_at_reset\x18\x12 \x01(\x01R\x0ecostUsdAtReset\x12!\n" +
+	"\fformer_names\x18\x13 \x03(\tR\vformerNames\"U\n" +
 	"\aPicture\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -4162,16 +4185,18 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"reset_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tresetTime\"\x19\n" +
 	"\x17GetAccountLimitsRequest\"P\n" +
 	"\x18GetAccountLimitsResponse\x124\n" +
-	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\xba\x01\n" +
+	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\xdc\x01\n" +
 	"\x12UpdateAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12%\n" +
 	"\vpersonality\x18\x02 \x01(\tH\x00R\vpersonality\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"budget_usd\x18\x03 \x01(\x01H\x01R\tbudgetUsd\x88\x01\x01\x12\x1f\n" +
 	"\vreset_spent\x18\x04 \x01(\bR\n" +
-	"resetSpentB\x0e\n" +
+	"resetSpent\x12\x17\n" +
+	"\x04name\x18\x05 \x01(\tH\x02R\x04name\x88\x01\x01B\x0e\n" +
 	"\f_personalityB\r\n" +
-	"\v_budget_usd\"A\n" +
+	"\v_budget_usdB\a\n" +
+	"\x05_name\"A\n" +
 	"\x13UpdateAgentResponse\x12*\n" +
 	"\x05agent\x18\x01 \x01(\v2\x14.agentboard.v1.AgentR\x05agent\"e\n" +
 	"\x11SetPictureRequest\x12\x19\n" +

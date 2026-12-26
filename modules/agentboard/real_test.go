@@ -38,7 +38,7 @@ func TestRealAgentsTalkToEachOther(t *testing.T) {
 		Config: &pb.AgentConfig{SystemPrompt: "Project x is blocked: the billing service needs an API key called ZEBRA."},
 	})
 	e.check(err)
-	m := e.sendIn("#project-x", "@Fleet Chief ask Agent Lead where project x is blocked, then tell me.", e.chief)
+	m := e.sendIn("#project-x", "@Administrator ask Agent Lead where project x is blocked, then tell me.", e.chief)
 	e.watch(&pb.WatchEventsRequest{}, func(ev *pb.Event) bool {
 		got := ev.GetMessageCreated()
 		return got.GetSender().GetAgentId() == e.chief.Id && got.InReplyTo == m.Id && strings.Contains(got.Text, "ZEBRA")

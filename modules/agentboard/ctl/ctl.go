@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -41,6 +42,7 @@ Usage:
   agentctl stop [--grace DURATION] AGENT
   agentctl resume [--budget USD] [--context-window TOKENS] AGENT
   agentctl reset-budget AGENT      Count its spending from $0 again; operator only
+  agentctl rename AGENT NEW_NAME   Operator only
   agentctl delete AGENT
   agentctl picture [--agent AGENT] NAME|--file PATH
                                    Change your picture, or another agent's
@@ -73,7 +75,7 @@ var commands = map[string]command{
 	"list": (*client).list, "spawn": (*client).spawn, "send": (*client).send, "reply": (*client).reply,
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
-	"picture": (*client).picture, "reset-budget": (*client).resetBudget,
+	"picture": (*client).picture, "reset-budget": (*client).resetBudget, "rename": (*client).rename,
 }
 
 // Run executes one command and returns the process exit code.
@@ -169,6 +171,11 @@ func (c *client) find(ctx context.Context, nameOrID string) (*pb.Agent, error) {
 	for _, a := range resp.Agents {
 		if a.Id == nameOrID || strings.EqualFold(a.Name, nameOrID) {
 			return a, nil
+		}
+	}
+	for _, a := range resp.Agents {
+		if slices.ContainsFunc(a.FormerNames, func(name string) bool { return strings.EqualFold(name, nameOrID) }) {
+			return nil, fmt.Errorf("no agent named %q; it is now called %q", nameOrID, a.Name)
 		}
 	}
 	return nil, fmt.Errorf("no agent named %q; see agentctl list", nameOrID)
@@ -477,6 +484,23 @@ func (c *client) resetBudget(ctx context.Context, args []string) error {
 	}
 	a = resp.Agent
 	fmt.Fprintf(c.out, "%q has its whole budget of $%.2f again. It has cost $%.2f in total.\n", a.Name, a.Config.GetBudgetUsd(), a.Usage.GetCostUsd())
+	return nil
+}
+
+func (c *client) rename(ctx context.Context, args []string) error {
+	names, err := c.parse(newFlags("rename"), args, 2)
+	if err != nil {
+		return err
+	}
+	a, err := c.find(ctx, names[0])
+	if err != nil {
+		return err
+	}
+	resp, err := c.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, Name: &names[1]})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.out, "%q is now called %q\n", a.Name, resp.Agent.Name)
 	return nil
 }
 

@@ -8,6 +8,7 @@ go_library(
         "config.go",
         "daemon.go",
         "messages.go",
+        "names.go",
         "pictures.go",
         "prompt.go",
         "serve.go",

@@ -71,6 +71,7 @@ type process struct {
 	idleSince time.Time
 	stale     bool    // Its instructions or limits are outdated.
 	costLimit float64 // The agent's when it started.
+	news      string  // Goes with its next message, which saves a turn.
 }
 
 // New opens the daemon on a store and starts delivering waiting messages. dir
@@ -98,7 +99,7 @@ func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, h
 	return d, nil
 }
 
-// recover creates the Fleet Chief on first start and cleans up after a daemon
+// recover creates the root agent on first start and cleans up after a daemon
 // that did not shut down properly.
 func (d *Daemon) recover(ctx context.Context) error {
 	return d.write(ctx, func(tx *txn) error {
@@ -401,8 +402,15 @@ func (d *Daemon) deliver(ctx context.Context, agentID string) error {
 				}
 				name = a.Name
 			}
-			if p.Send(id, envelope(m, name, agent.Name, names)) != nil {
+			text := envelope(m, name, agent.Name, names)
+			if !m.Direct {
+				text += p.news
+			}
+			if p.Send(id, text) != nil {
 				break // The process is exiting. follow handles that.
+			}
+			if !m.Direct {
+				p.news = ""
 			}
 			sent = true
 			if err := tx.setDelivery(id, agentID, pb.DeliveryState_DELIVERY_STATE_DELIVERED, ""); err != nil {
@@ -430,6 +438,10 @@ func (d *Daemon) load(ctx context.Context, agent *pb.Agent, h harness.Harness) (
 			return nil, err
 		}
 	}
+	agents, err := d.store.Agents(ctx, false)
+	if err != nil {
+		return nil, err
+	}
 	// Agents find agentctl next to agentd.
 	path := os.Getenv("PATH")
 	if executable, err := os.Executable(); err == nil {
@@ -438,7 +450,7 @@ func (d *Daemon) load(ctx context.Context, agent *pb.Agent, h harness.Harness) (
 	running, err := h.Start(ctx, harness.Options{
 		Cwd:               session.Cwd,
 		Model:             agent.Config.Model,
-		SystemPrompt:      systemPrompt(d.cfg, agent, parent),
+		SystemPrompt:      systemPrompt(d.cfg, agent, parent) + renames(agents),
 		Env:               map[string]string{"AGENTD_AGENT_ID": agent.Id, "AGENTD_SOCKET": d.socket, "PATH": path},
 		ResumeID:          session.HarnessSessionId,
 		PriorCostUSD:      session.Usage.GetCostUsd(),

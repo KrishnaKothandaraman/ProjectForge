@@ -60,7 +60,7 @@ sudo install -m 755 bazel-bin/cmd/agentd/agentd_/agentd bazel-bin/cmd/agentctl/a
 cp modules/agentboard/deploy/agentd.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agentd
-/opt/apps/runtime/agentctl prompt "Fleet Chief" "Introduce yourself"
+/opt/apps/runtime/agentctl prompt "Administrator" "Introduce yourself"
 ```
 
 Later versions of agentd, AgentLens and the web app are installed with
@@ -99,7 +99,7 @@ everything else, including SVG and HTML, is only offered as a download.
 The operator can send files too: up to 10 with a message, 25 MB each. AgentLens keeps
 them in `attachments`, next to its database, and gives agentd their paths.
 
-A channel is a chat with several agents about one agenda item, and Fleet Chief is
+A channel is a chat with several agents about one agenda item, and the Administrator is
 always in it. Creating one also creates its todo in `~/.agents/todos` (`-todos` names
 another directory) and its workspace, unless an existing todo is chosen. A message
 goes to all members. `@Name` says who should answer; without it, any of them may.
@@ -114,6 +114,9 @@ Each agent has a picture and can have a personality, which AgentLens can change.
 agent changes its own picture with `agentctl picture shades-grin` or
 `agentctl picture --file me.png`. The user's own picture is set in the sidebar and
 kept in AgentLens's database.
+
+Only you can rename an agent: `agentctl rename "Old Name" "New Name"`. It keeps
+everything else. Whoever still writes to the old name is told the new one.
 
 Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
 Agents cannot give the agents they create more than that default. Only you can change
