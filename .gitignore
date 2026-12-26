@@ -1,1 +1,7 @@
 bazel-*
+__pycache__/
+
+# NorthStar's data is private. It belongs outside this public repository.
+modules/northstar/**/*.json
+modules/northstar/**/*.tmp
+modules/northstar/**/*.xlsx

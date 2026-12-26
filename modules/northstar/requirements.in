@@ -1,0 +1,5 @@
+# Python tooling dependencies. Run `bazel run //modules/northstar:requirements.update`
+# after changing this file to regenerate requirements_lock.txt.
+flask>=3.0,<4
+openpyxl==3.1.5
+pydantic>=2.0,<3

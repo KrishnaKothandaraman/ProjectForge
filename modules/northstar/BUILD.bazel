@@ -1,0 +1,65 @@
+load("@northstar_pypi//:requirements.bzl", "requirement")
+load("@rules_python//python:pip.bzl", "compile_pip_requirements")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+
+# bazel run //modules/northstar:requirements.update
+compile_pip_requirements(
+    name = "requirements",
+    requirements_in = "requirements.in",
+    requirements_txt = "requirements_lock.txt",
+)
+
+py_library(
+    name = "backend",
+    srcs = glob(
+        ["backend/**/*.py"],
+        exclude = ["backend/archive/**"],
+    ),
+    imports = ["."],
+    visibility = ["//cmd/northstar:__pkg__"],
+    deps = [
+        requirement("flask"),
+        requirement("pydantic"),
+    ],
+)
+
+[py_test(
+    name = name,
+    srcs = ["tests/%s.py" % name],
+    main = "tests/%s.py" % name,
+    deps = [":backend"],
+) for name in [
+    "test_backend_api",
+    "test_sample",
+]]
+
+py_test(
+    name = "test_mfapi_sync",
+    srcs = [
+        "backend/archive/__init__.py",
+        "backend/archive/sync_mfapi_holdings.py",
+        "tests/test_mfapi_sync.py",
+    ],
+    main = "tests/test_mfapi_sync.py",
+    deps = [":backend"],
+)
+
+# Tools for the data files, for example: bazel run //modules/northstar:import_cashflow
+[py_binary(
+    name = name,
+    srcs = ["backend/archive/%s.py" % name],
+    main = "backend/archive/%s.py" % name,
+    deps = [
+        ":backend",
+        requirement("openpyxl"),
+    ],
+) for name in [
+    "audit_cashflow_dates",
+    "backfill_cashflow_entry_ids",
+    "backfill_holding_mark_ids",
+    "backfill_record_currencies",
+    "import_cashflow",
+    "sync_mfapi_holdings",
+]]
