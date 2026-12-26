@@ -1,0 +1,3 @@
+# gazelle:prefix projectforge
+
+exports_files(["go.mod"])
