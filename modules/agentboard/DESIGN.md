@@ -135,6 +135,7 @@ agentctl attach NAME_OR_ID      # follow an agent's output
 agentctl cancel NAME_OR_ID
 agentctl stop NAME_OR_ID
 agentctl resume NAME_OR_ID
+agentctl compact NAME_OR_ID     # make its context smaller
 agentctl rename NAME_OR_ID NEW_NAME # operator only
 agentctl delete NAME_OR_ID
 agentctl schedule create|list|show|edit|pause|resume|delete|run|resume-run
@@ -261,10 +262,25 @@ schema; the app server is marked experimental.
 
 An agent's `context_tokens` is the input of its last model call, cached tokens
 included, and changes during a turn. Claude Code reports it with every answer. It is
-unknown (0) in another session and from a compaction to the next call, because the
-size that Claude Code gives for a compaction leaves out the system prompt.
-`context_window` is the model's own maximum, from the result of a turn. Claude's
-`get_context_usage` request is not used: its maximum is the auto-compact window.
+unknown (0) in another session. After a compaction it is an estimate until the next
+call: the size that Claude Code gives for the compaction leaves out the system prompt,
+so agentd asks with the `get_context_usage` request, which costs nothing.
+`context_window` is the model's own maximum, from the result of a turn. The maximum in
+`get_context_usage` is not used, because it is the auto-compact window.
+
+`CompactAgent` (`agentctl compact`) compacts an agent's session. The operator can
+compact any agent, an agent only those below it. It is an error for a stopped agent,
+one without a session and a harness that cannot do it (`supports_compaction`).
+
+- An idle agent is compacted at once, and the call returns the size before and after.
+- An agent in a turn is compacted when the turn ends, and the call returns at once.
+- Messages that arrive during the compaction wait and are delivered after it.
+- Claude Code compacts on the message `/compact`. It is not a turn: agentd stores no
+  message and expects no reply. Its cost counts towards the budget.
+
+`Agent.compaction` says since when a compaction is requested or running, also for one
+that Claude Code starts by itself. It is cleared when the compaction ends or fails, the
+agent stops, its process dies or agentd restarts. A requested one is not tried again.
 
 The usage limits belong to the one Claude account that all agents share. Each
 process asks for them with Claude Code's `get_usage` request, which costs nothing:

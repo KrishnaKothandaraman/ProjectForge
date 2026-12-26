@@ -262,6 +262,13 @@ func toAgent(a *pb.Agent) Agent {
 	if a.ContextWindow > 0 {
 		compactWindow = min(compactWindow, a.ContextWindow)
 	}
+	var compacting *Compacting
+	if c := a.Compaction; c != nil {
+		compacting = &Compacting{Status: "queued", Since: c.Since.AsTime()}
+		if c.Running {
+			compacting.Status = "running"
+		}
+	}
 	return Agent{
 		ID: a.Id, Name: a.Name, Description: a.Description, ParentID: a.ParentId,
 		State: states[a.State], StateReason: a.StateReason,
@@ -269,6 +276,7 @@ func toAgent(a *pb.Agent) Agent {
 		Deleted:     a.DeleteTime != nil,
 		Personality: a.Personality, Picture: pictureURL(a), picture: a.Picture,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
+		Compacting: compacting,
 	}
 }
 

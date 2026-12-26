@@ -53,10 +53,11 @@ type Daemon struct {
 	harnesses map[string]harness.Harness
 
 	mu       sync.Mutex
-	live     map[string]*process // by agent ID
-	draining map[string]bool     // agents being stopped
-	crashes  map[string]int      // in a row, by agent ID
-	limits   *pb.AccountLimits   // as last reported by any process
+	live     map[string]*process    // by agent ID
+	draining map[string]bool        // agents being stopped
+	crashes  map[string]int         // in a row, by agent ID
+	compacts map[string]*compaction // requested ones, by agent ID
+	limits   *pb.AccountLimits      // as last reported by any process
 	closing  bool
 	ticked   time.Time     // when runDue last ran
 	awake    time.Time     // when agentd started or the machine woke up
@@ -87,7 +88,7 @@ func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, h
 	d := &Daemon{
 		cfg: cfg, socket: socket, store: st, harnesses: harnesses,
 		files: filepath.Join(dir, "attachments"), pictures: filepath.Join(dir, "pictures"),
-		live: map[string]*process{}, draining: map[string]bool{}, crashes: map[string]int{},
+		live: map[string]*process{}, draining: map[string]bool{}, crashes: map[string]int{}, compacts: map[string]*compaction{},
 		changed: make(chan struct{}), stop: make(chan struct{}),
 	}
 	if err := d.unpackPictures(); err != nil {
@@ -140,6 +141,12 @@ func (d *Daemon) recover(ctx context.Context) error {
 					return err
 				}
 				agent.State = pb.AgentState_AGENT_STATE_IDLE
+				if err := tx.saveAgent(agent); err != nil {
+					return err
+				}
+			}
+			if agent.Compaction != nil {
+				agent.Compaction = nil
 				if err := tx.saveAgent(agent); err != nil {
 					return err
 				}
@@ -372,6 +379,8 @@ func (d *Daemon) deliver(ctx context.Context, agentID string) error {
 	switch {
 	case agent.State == pb.AgentState_AGENT_STATE_STOPPED:
 		return nil
+	case !running && agent.Compaction != nil:
+		return nil
 	case h == nil:
 		return d.crashed(ctx, agent, fmt.Errorf("harness %q is not configured", agent.Config.Harness), maxCrashes)
 	case running && !h.Info().Steering:
@@ -511,7 +520,7 @@ func (d *Daemon) follow(p *process) {
 		d.must(err)
 		return
 	}
-	if agent.State != pb.AgentState_AGENT_STATE_RUNNING && len(waiting) == 0 {
+	if agent.State != pb.AgentState_AGENT_STATE_RUNNING && agent.Compaction == nil && len(waiting) == 0 {
 		delete(d.live, p.agentID) // The next message starts a new process.
 		return
 	}
@@ -600,6 +609,17 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 				return err
 			}
 			update.Kind = &pb.SessionUpdate_Compaction{Compaction: &pb.Compaction{}}
+		case harness.CompactionStarted:
+			agent, err := tx.Agent(ctx, p.agentID)
+			if err != nil {
+				return err
+			}
+			agent.Compaction = &pb.CompactionStatus{Running: true, Since: timestamppb.Now()}
+			return tx.saveAgent(agent)
+		case harness.CompactionEnded:
+			var err error
+			budget, err = d.compactionEnded(tx, p, e)
+			return err
 		case harness.TurnEnded:
 			var err error
 			budget, err = d.turnEnded(tx, p, e)
@@ -610,7 +630,8 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 	if err != nil {
 		return err
 	}
-	if _, ended := event.(harness.TurnEnded); ended {
+	_, turn := event.(harness.TurnEnded)
+	if _, compaction := event.(harness.CompactionEnded); turn || compaction {
 		if budget != budgetLeft {
 			err = d.write(ctx, func(tx *txn) error {
 				agent, err := tx.Agent(ctx, p.agentID)
@@ -632,6 +653,7 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 				d.unloadStale(p, agent)
 			}
 		}
+		d.must(d.compact(ctx, p.agentID))
 		d.pump()
 	}
 	return err
@@ -698,6 +720,12 @@ func (d *Daemon) turnEnded(tx *txn, p *process, e harness.TurnEnded) (budgetStat
 		return budgetLeft, err
 	}
 	addUsage(agent.Usage, e.Usage)
+	if agent.Compaction.GetRunning() {
+		agent.Compaction = nil // It was cut off with the turn.
+		if d.compacts[agent.Id] != nil {
+			agent.Compaction = &pb.CompactionStatus{Since: timestamppb.Now()}
+		}
+	}
 	agent.LastActiveTime = timestamppb.Now()
 	// Messages the process holds but has not read start the next turn.
 	unread, err := tx.MessageIDs(tx.ctx, p.agentID, pb.DeliveryState_DELIVERY_STATE_DELIVERED)
@@ -748,6 +776,7 @@ func (d *Daemon) crashed(ctx context.Context, agent *pb.Agent, cause error, coun
 		if err := tx.requeue(agent.Id); err != nil {
 			return err
 		}
+		d.dropCompaction(agent, cause)
 		agent.State = pb.AgentState_AGENT_STATE_IDLE
 		if !failed {
 			return tx.saveAgent(agent)
@@ -785,6 +814,9 @@ func (d *Daemon) detach(tx *txn, agent *pb.Agent, p *process, state pb.AgentStat
 			p.Interrupt()
 		}
 		d.unload(p)
+	}
+	if d.live[agent.Id] == nil {
+		d.dropCompaction(agent, fmt.Errorf("the agent's process was closed: %s", cmp.Or(message, "its session or settings changed")))
 	}
 	agent.State, agent.StateReason = state, stateReason
 	if err := tx.requeue(agent.Id); err != nil {
@@ -825,7 +857,7 @@ func (d *Daemon) unloadIdle() {
 		d.mu.Lock()
 		for id, p := range d.live {
 			agent, err := d.store.Agent(context.Background(), id)
-			if err == nil && agent.State == pb.AgentState_AGENT_STATE_IDLE && time.Since(p.idleSince) > timeout {
+			if err == nil && agent.State == pb.AgentState_AGENT_STATE_IDLE && agent.Compaction == nil && time.Since(p.idleSince) > timeout {
 				delete(d.live, id)
 				d.unload(p)
 			}

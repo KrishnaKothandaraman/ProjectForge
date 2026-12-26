@@ -115,6 +115,9 @@ agent changes its own picture with `agentctl picture shades-grin` or
 `agentctl picture --file me.png`. The user's own picture is set in the sidebar and
 kept in AgentLens's database.
 
+`agentctl list` shows how large each agent's context is. `agentctl compact NAME` makes
+it smaller, which makes further turns cheaper.
+
 Only you can rename an agent: `agentctl rename "Old Name" "New Name"`. It keeps
 everything else. Whoever still writes to the old name is told the new one.
 

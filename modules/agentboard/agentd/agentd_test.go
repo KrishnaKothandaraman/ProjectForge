@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
@@ -120,6 +122,7 @@ func (s *simple) Start(context.Context, harness.Options) (harness.Session, error
 }
 func (s *simple) Send(id, _ string) error      { s.sent <- id; return nil }
 func (s *simple) Interrupt() error             { return nil }
+func (s *simple) Compact() error               { return nil }
 func (s *simple) Close(context.Context) error  { close(s.events); return nil }
 func (s *simple) Events() <-chan harness.Event { return s.events }
 func (s *simple) Err() error                   { return nil }
@@ -169,6 +172,9 @@ func TestHarnessWithoutSteeringGetsOneMessagePerTurn(t *testing.T) {
 		h.events <- harness.ToolCall{Title: "odd", Input: map[string]any{"x": make(chan int)}}
 		h.events <- harness.TurnEnded{Reason: pb.StopReason_STOP_REASON_END_TURN}
 		_ = i
+	}
+	if _, err := d.CompactAgent(ctx, &pb.CompactAgentRequest{AgentId: list.Agents[0].Id}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "cannot compact") {
+		t.Errorf("compacting without support: %v", err)
 	}
 	// A turn the harness starts by itself counts as running.
 	h.events <- harness.TurnStarted{}

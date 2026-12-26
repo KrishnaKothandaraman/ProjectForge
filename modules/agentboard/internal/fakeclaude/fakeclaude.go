@@ -6,10 +6,13 @@
 //	!sh COMMAND   run a tool; $MSG is the last message read, $MSG_ID its ID
 //	!cost USD     make the turn cost more
 //	!context N    make a model call with N tokens of context
-//	!compact      compact the context
+//	!compact      compact the context, as the real one does by itself
+//	!nocompact    make the next /compact fail
 //	!limit N      use N percent of the account's limits
 //	!error TEXT   end the turn with an error
 //	!exit         die at once
+//
+// "/compact" as a whole message compacts between turns, which takes a moment.
 //
 // Like the real thing it reads new messages between tool calls, echoes them when
 // it does, can be interrupted, and reports a session's cost across resumes.
@@ -43,6 +46,9 @@ type input struct {
 		Content string `json:"content"`
 	} `json:"message"`
 }
+
+// compactedTokens is the context's size after a compaction.
+const compactedTokens = 2600
 
 type object = map[string]any
 
@@ -93,6 +99,9 @@ func Main() {
 				}
 				emit(object{"type": "control_response", "response": object{"request_id": in.RequestID, "subtype": "success",
 					"response": object{"rate_limits": limits}}})
+			} else if in.Request.Subtype == "get_context_usage" {
+				emit(object{"type": "control_response", "response": object{"request_id": in.RequestID, "subtype": "success",
+					"response": object{"totalTokens": compactedTokens}}})
 			} else if in.Type == "control_request" {
 				interrupts <- in
 			} else {
@@ -102,7 +111,31 @@ func Main() {
 		}
 	}()
 
+	compact := func() {
+		emit(object{"type": "system", "subtype": "status", "status": "compacting"})
+		time.Sleep(300 * time.Millisecond)
+		emit(object{"type": "system", "subtype": "status", "status": nil, "compact_result": "success"})
+	}
+	refuse := false
 	for first := range messages {
+		if first.Message.Content == "/compact" {
+			emit(object{"type": "command_lifecycle", "command_uuid": first.UUID, "state": "started"})
+			result := object{"type": "result", "subtype": "success", "total_cost_usd": cost}
+			if refuse {
+				emit(object{"type": "system", "subtype": "init", "session_id": session, "model": "fake"})
+				emit(object{"type": "assistant", "message": object{"content": []object{{"type": "text", "text": "Error: No messages to compact"}}}})
+			} else {
+				compact()
+				cost += 0.02
+				result["total_cost_usd"] = cost
+				emit(object{"type": "system", "subtype": "init", "session_id": session, "model": "fake"})
+				emit(object{"type": "system", "subtype": "compact_boundary"})
+			}
+			refuse = false
+			emit(object{"type": "user", "uuid": first.UUID, "isReplay": true, "message": object{"content": "/compact"}})
+			emit(result)
+			continue
+		}
 		cost += 0.01
 		os.WriteFile(filepath.Join(os.Getenv("FAKECLAUDE_DIR"), session), []byte(fmt.Sprint(cost)), 0o600)
 		emit(object{"type": "system", "subtype": "init", "session_id": session, "model": "fake"})
@@ -137,7 +170,10 @@ func Main() {
 				emit(object{"type": "assistant", "message": object{"model": "fake", "content": []object{},
 					"usage": object{"input_tokens": 1, "cache_read_input_tokens": tokens - 1}}})
 				result["modelUsage"] = object{"fake": object{"contextWindow": 1_000_000}}
+			case "nocompact":
+				refuse = true
 			case "compact":
+				compact()
 				emit(object{"type": "system", "subtype": "compact_boundary"})
 			case "limit":
 				percent, _ := strconv.ParseInt(rest, 10, 64)

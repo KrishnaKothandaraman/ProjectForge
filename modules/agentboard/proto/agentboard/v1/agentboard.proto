@@ -28,6 +28,12 @@ service AgentService {
   // Same permission rule as StopAgent.
   rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
 
+  // Makes an agent summarize its context, which shrinks it. Same permission rule as
+  // StopAgent. Returns at the end, or at once if the agent is in a turn: the
+  // compaction then follows it. FAILED_PRECONDITION if the agent is stopped or has
+  // nothing to compact, or if its harness cannot do this.
+  rpc CompactAgent(CompactAgentRequest) returns (CompactAgentResponse);
+
   // Changes an agent's settings. Same permission rule as StopAgent.
   rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse);
   // Changes an agent's picture. Agents may also change their own.
@@ -124,7 +130,8 @@ message Agent {
   // Always set: every agent gets a built-in picture until it has its own.
   Picture picture = 15;
   // Tokens in the current session's context at its last model call, cached ones
-  // included. 0 while unknown: before the first call and after a compaction.
+  // included. After a compaction, the harness's estimate. 0 while unknown, such as
+  // before the first call.
   int64 context_tokens = 16;
   // The most tokens the model accepts. The agent compacts earlier than that, see
   // auto_compact_tokens. 0 until the agent's first turn has ended.
@@ -135,6 +142,17 @@ message Agent {
   // What the agent was called before, oldest first. Another agent may have taken
   // such a name since.
   repeated string former_names = 19;
+  // Set while a compaction is waiting or running, also one that the harness started
+  // by itself.
+  CompactionStatus compaction = 20;
+}
+
+message CompactionStatus {
+  // False while it waits for the end of the turn. The agent still reads messages
+  // then. While a requested compaction runs, they wait.
+  bool running = 1;
+  // When it began to wait or to run.
+  google.protobuf.Timestamp since = 2;
 }
 
 message Picture {
@@ -169,6 +187,18 @@ message Usage {
   // As reported by the harness, or estimated when it reports only tokens.
   double cost_usd = 3;
   bool cost_estimated = 4;
+}
+
+message CompactAgentRequest {
+  string agent_id = 1;
+}
+
+message CompactAgentResponse {
+  // The compaction waits for the end of the agent's turn.
+  bool queued = 1;
+  // The context's size. 0 if unknown, and after is 0 if queued.
+  int64 tokens_before = 2;
+  int64 tokens_after = 3;
 }
 
 message SpawnAgentRequest {
@@ -628,6 +658,7 @@ message HarnessInfo {
   bool supports_resume = 3;
   // Confirms reads. Without it, READ is inferred when the turn starts.
   bool reports_reads = 4;
+  bool supports_compaction = 5;
 }
 
 message Limits {

@@ -274,7 +274,7 @@ func checkBudget(usd float64) error {
 // it is in the middle of something. The next message starts one with the current
 // ones.
 func (d *Daemon) unloadStale(p *process, agent *pb.Agent) {
-	if p.stale && d.live[agent.Id] == p && agent.State == pb.AgentState_AGENT_STATE_IDLE {
+	if p.stale && d.live[agent.Id] == p && agent.State == pb.AgentState_AGENT_STATE_IDLE && agent.Compaction == nil {
 		delete(d.live, agent.Id)
 		d.unload(p)
 	}

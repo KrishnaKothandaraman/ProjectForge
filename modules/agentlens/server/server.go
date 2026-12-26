@@ -23,6 +23,12 @@ import (
 	"projectforge/modules/todos"
 )
 
+// Compacting is a compaction that waits for the end of a turn or runs.
+type Compacting struct {
+	Status string    `json:"status"` // queued or running
+	Since  time.Time `json:"since"`
+}
+
 // Agent is what the browser needs to know about an agent.
 type Agent struct {
 	ID          string  `json:"id"`
@@ -38,8 +44,9 @@ type Agent struct {
 	Personality string  `json:"personality"`
 	Picture     string  `json:"picture"` // URL
 	// Zero, and left out, while unknown.
-	ContextTokens int64 `json:"contextTokens,omitempty"`
-	ContextWindow int64 `json:"contextWindow,omitempty"`
+	ContextTokens int64       `json:"contextTokens,omitempty"`
+	ContextWindow int64       `json:"contextWindow,omitempty"`
+	Compacting    *Compacting `json:"compacting,omitempty"`
 	// CompactWindow is the part of ContextWindow that the agent may fill. It
 	// compacts shortly before that.
 	CompactWindow int64 `json:"compactWindow,omitempty"`

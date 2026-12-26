@@ -24,6 +24,7 @@ const (
 	AgentService_ListAgents_FullMethodName       = "/agentboard.v1.AgentService/ListAgents"
 	AgentService_StopAgent_FullMethodName        = "/agentboard.v1.AgentService/StopAgent"
 	AgentService_DeleteAgent_FullMethodName      = "/agentboard.v1.AgentService/DeleteAgent"
+	AgentService_CompactAgent_FullMethodName     = "/agentboard.v1.AgentService/CompactAgent"
 	AgentService_UpdateAgent_FullMethodName      = "/agentboard.v1.AgentService/UpdateAgent"
 	AgentService_SetPicture_FullMethodName       = "/agentboard.v1.AgentService/SetPicture"
 	AgentService_SendMessage_FullMethodName      = "/agentboard.v1.AgentService/SendMessage"
@@ -50,6 +51,11 @@ type AgentServiceClient interface {
 	// Stops the subtree, then hides it and frees its names. History is kept.
 	// Same permission rule as StopAgent.
 	DeleteAgent(ctx context.Context, in *DeleteAgentRequest, opts ...grpc.CallOption) (*DeleteAgentResponse, error)
+	// Makes an agent summarize its context, which shrinks it. Same permission rule as
+	// StopAgent. Returns at the end, or at once if the agent is in a turn: the
+	// compaction then follows it. FAILED_PRECONDITION if the agent is stopped or has
+	// nothing to compact, or if its harness cannot do this.
+	CompactAgent(ctx context.Context, in *CompactAgentRequest, opts ...grpc.CallOption) (*CompactAgentResponse, error)
 	// Changes an agent's settings. Same permission rule as StopAgent.
 	UpdateAgent(ctx context.Context, in *UpdateAgentRequest, opts ...grpc.CallOption) (*UpdateAgentResponse, error)
 	// Changes an agent's picture. Agents may also change their own.
@@ -118,6 +124,16 @@ func (c *agentServiceClient) DeleteAgent(ctx context.Context, in *DeleteAgentReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteAgentResponse)
 	err := c.cc.Invoke(ctx, AgentService_DeleteAgent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) CompactAgent(ctx context.Context, in *CompactAgentRequest, opts ...grpc.CallOption) (*CompactAgentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompactAgentResponse)
+	err := c.cc.Invoke(ctx, AgentService_CompactAgent_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +236,11 @@ type AgentServiceServer interface {
 	// Stops the subtree, then hides it and frees its names. History is kept.
 	// Same permission rule as StopAgent.
 	DeleteAgent(context.Context, *DeleteAgentRequest) (*DeleteAgentResponse, error)
+	// Makes an agent summarize its context, which shrinks it. Same permission rule as
+	// StopAgent. Returns at the end, or at once if the agent is in a turn: the
+	// compaction then follows it. FAILED_PRECONDITION if the agent is stopped or has
+	// nothing to compact, or if its harness cannot do this.
+	CompactAgent(context.Context, *CompactAgentRequest) (*CompactAgentResponse, error)
 	// Changes an agent's settings. Same permission rule as StopAgent.
 	UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error)
 	// Changes an agent's picture. Agents may also change their own.
@@ -258,6 +279,9 @@ func (UnimplementedAgentServiceServer) StopAgent(context.Context, *StopAgentRequ
 }
 func (UnimplementedAgentServiceServer) DeleteAgent(context.Context, *DeleteAgentRequest) (*DeleteAgentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteAgent not implemented")
+}
+func (UnimplementedAgentServiceServer) CompactAgent(context.Context, *CompactAgentRequest) (*CompactAgentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompactAgent not implemented")
 }
 func (UnimplementedAgentServiceServer) UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateAgent not implemented")
@@ -387,6 +411,24 @@ func _AgentService_DeleteAgent_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServiceServer).DeleteAgent(ctx, req.(*DeleteAgentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_CompactAgent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompactAgentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).CompactAgent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_CompactAgent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).CompactAgent(ctx, req.(*CompactAgentRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -536,6 +578,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteAgent",
 			Handler:    _AgentService_DeleteAgent_Handler,
+		},
+		{
+			MethodName: "CompactAgent",
+			Handler:    _AgentService_CompactAgent_Handler,
 		},
 		{
 			MethodName: "UpdateAgent",

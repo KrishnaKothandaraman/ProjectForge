@@ -597,9 +597,17 @@ func TestContextAndLimits(t *testing.T) {
 	if first.Limits == nil || len(first.Limits) != 0 {
 		t.Errorf("unknown limits = %v", first.Limits)
 	}
+	since := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	for _, running := range []bool{false, true} {
+		e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_chief", Compaction: &pb.CompactionStatus{Running: running, Since: timestamppb.New(since)}}}})
+		want := Compacting{Status: map[bool]string{false: "queued", true: "running"}[running], Since: since}
+		next("the compaction", func(u update) bool {
+			return u.Type == "agents" && u.Agents[0].Compacting != nil && *u.Agents[0].Compacting == want
+		})
+	}
 	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_chief", ContextTokens: 5, ContextWindow: 9}}})
 	next("the context", func(u update) bool {
-		return u.Type == "agents" && u.Limits == nil && u.Agents[0].ContextTokens == 5 && u.Agents[0].ContextWindow == 9
+		return u.Type == "agents" && u.Limits == nil && u.Agents[0].Compacting == nil && u.Agents[0].ContextTokens == 5 && u.Agents[0].ContextWindow == 9
 	})
 
 	for _, c := range []struct{ compact, context, want int64 }{{200, 0, 200}, {200, 1000, 200}, {300, 200, 200}, {0, 1000, 0}} {

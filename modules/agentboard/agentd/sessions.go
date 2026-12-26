@@ -35,6 +35,7 @@ func (d *Daemon) Initialize(context.Context, *pb.InitializeRequest) (*pb.Initial
 		info := d.harnesses[name].Info()
 		resp.Harnesses = append(resp.Harnesses, &pb.HarnessInfo{
 			Name: name, SupportsSteering: info.Steering, SupportsResume: info.Resume, ReportsReads: info.ReportsReads,
+			SupportsCompaction: info.Compaction,
 		})
 	}
 	return resp, nil

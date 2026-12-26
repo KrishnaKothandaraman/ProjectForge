@@ -902,7 +902,7 @@ func TestContextAndLimits(t *testing.T) {
 		t.Errorf("limits after a restart = %v, want %v", got, before)
 	}
 
-	context(e.chief, "!compact", 0, 1_000_000)
+	context(e.chief, "!compact", 2_600, 1_000_000)
 	context(e.chief, "!context 9000", 9_000, 1_000_000)
 	first := e.get(e.chief).CurrentSessionId
 	resume := func() {

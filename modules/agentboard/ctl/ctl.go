@@ -42,6 +42,8 @@ Usage:
   agentctl stop [--grace DURATION] AGENT
   agentctl resume [--budget USD] [--context-window TOKENS] AGENT
   agentctl reset-budget AGENT      Count its spending from $0 again; operator only
+  agentctl compact AGENT           Summarize its context to shrink it, after its
+                                   current turn if it is in one
   agentctl rename AGENT NEW_NAME   Operator only
   agentctl delete AGENT
   agentctl picture [--agent AGENT] NAME|--file PATH
@@ -94,7 +96,7 @@ var commands = map[string]command{
 	"list": (*client).list, "spawn": (*client).spawn, "send": (*client).send, "reply": (*client).reply,
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
-	"picture": (*client).picture, "reset-budget": (*client).resetBudget, "rename": (*client).rename,
+	"picture": (*client).picture, "reset-budget": (*client).resetBudget, "rename": (*client).rename, "compact": (*client).compact,
 	"schedule": (*client).schedule,
 }
 
@@ -240,15 +242,62 @@ func (c *client) list(ctx context.Context, args []string) error {
 		names[a.Id] = a.Name
 	}
 	w := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tSTATE\tMODEL\tPARENT\tCOST\tDESCRIPTION")
+	fmt.Fprintln(w, "ID\tNAME\tSTATE\tMODEL\tPARENT\tCONTEXT\tCOST\tDESCRIPTION")
 	for _, a := range resp.Agents {
 		model := a.Config.GetModel()
 		if model == "" {
 			model = "default"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t$%.2f\t%s\n", a.Id, a.Name, stateName(a.State), model, names[a.ParentId], a.Usage.GetCostUsd(), a.Description)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t$%.2f\t%s\n", a.Id, a.Name, stateName(a.State), model, names[a.ParentId], contextSize(a), a.Usage.GetCostUsd(), a.Description)
 	}
 	return w.Flush()
+}
+
+// contextSize is how full an agent's context is, such as "155k of 1000k".
+func contextSize(a *pb.Agent) string {
+	size := thousands(a.ContextTokens)
+	if a.ContextWindow > 0 {
+		size += " of " + thousands(a.ContextWindow)
+	}
+	switch {
+	case a.Compaction == nil:
+	case a.Compaction.Running:
+		size += ", compacting"
+	default:
+		size += ", to be compacted"
+	}
+	return size
+}
+
+func thousands(tokens int64) string {
+	switch {
+	case tokens == 0:
+		return "?"
+	case tokens < 1000:
+		return "<1k"
+	}
+	return fmt.Sprintf("%dk", tokens/1000)
+}
+
+func (c *client) compact(ctx context.Context, args []string) error {
+	rest, err := c.parse(newFlags("compact"), args, 1)
+	if err != nil {
+		return err
+	}
+	a, err := c.find(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	resp, err := c.agents.CompactAgent(ctx, &pb.CompactAgentRequest{AgentId: a.Id})
+	if err != nil {
+		return err
+	}
+	if resp.Queued {
+		fmt.Fprintf(c.out, "Queued: %s is in a turn and is compacted after it. Its context is now %s tokens.\n", a.Name, thousands(resp.TokensBefore))
+		return nil
+	}
+	fmt.Fprintf(c.out, "Compacted %s from %s to %s tokens\n", a.Name, thousands(resp.TokensBefore), thousands(resp.TokensAfter))
+	return nil
 }
 
 func (c *client) spawn(ctx context.Context, args []string) error {
