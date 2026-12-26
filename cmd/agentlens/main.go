@@ -73,6 +73,7 @@ func run(ctx context.Context, port int, socket, database, app, agendas, name str
 	defer conn.Close()
 
 	s := server.New(ctx, st, pb.NewAgentServiceClient(conn), os.DirFS(app), todos.At(agendas), name)
+	s.URL = "http://" + listener.Addr().String()
 	var tasks sync.WaitGroup
 	tasks.Go(func() { s.Run(ctx) })
 	web := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -82,7 +83,7 @@ func run(ctx context.Context, port int, socket, database, app, agendas, name str
 		defer cancel()
 		web.Shutdown(stop)
 	})
-	slog.Info("agentlens is ready", "url", "http://"+listener.Addr().String())
+	slog.Info("agentlens is ready", "url", s.URL)
 	if err := web.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

@@ -91,6 +91,8 @@ const (
 )
 
 type Server struct {
+	URL string // Where agents find this server. Set it before Run.
+
 	store    *store.Store
 	agents   pb.AgentServiceClient
 	static   fs.FS
@@ -129,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/attachments/{id}", s.attachment)
 	mux.HandleFunc("GET /api/threads/{id}", s.showThread)
 	mux.HandleFunc("PUT /api/threads/{id}/read", s.readThread)
+	mux.HandleFunc("PUT /api/subscriptions/{id}/{agent}", s.subscribe)
+	mux.HandleFunc("DELETE /api/subscriptions/{id}/{agent}", s.subscribe)
 	mux.HandleFunc("GET /api/todos", s.listTodos)
 	mux.HandleFunc("POST /api/channels", s.createChannel)
 	mux.HandleFunc("PUT /api/channels/{id}", s.updateChannel)

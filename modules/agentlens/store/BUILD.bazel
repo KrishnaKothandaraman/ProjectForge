@@ -8,6 +8,7 @@ go_library(
         "me.go",
         "reading.go",
         "store.go",
+        "subscriptions.go",
         "threads.go",
     ],
     importpath = "projectforge/modules/agentlens/store",
@@ -23,6 +24,7 @@ go_test(
         "me_test.go",
         "reading_test.go",
         "store_test.go",
+        "subscriptions_test.go",
     ],
     embed = [":store"],
 )

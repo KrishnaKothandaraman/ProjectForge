@@ -222,6 +222,7 @@ func start(t *testing.T) *env {
 	go func() { e.server.Run(ctx); close(done) }()
 	web := httptest.NewServer(e.server.Handler())
 	e.url = web.URL
+	e.server.URL = web.URL
 	t.Cleanup(func() {
 		cancel()
 		<-done
