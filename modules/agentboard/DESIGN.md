@@ -67,6 +67,17 @@ Where are you blocked?
 </message>
 ```
 
+Files sent with the message are listed after the text, one line each, with the
+path of a copy the agent can read:
+
+```text
+<attachment name="shot.png" type="image/png" size="12345" path="/home/.../f_9c2e/shot.png" />
+```
+
+agentd copies files when the message is sent, because agents often change or
+delete them afterwards. If any file cannot be copied, nothing is sent. Replies do
+not repeat the files of the message they answer.
+
 It answers with `agentctl reply m_7f3a "..."`. Replies are explicit, rather than
 taken from the agent's normal output, for two reasons: one turn can read several
 messages, so its output cannot be matched to one of them; and an agent that
@@ -89,6 +100,9 @@ turn and is woken by the reply.
 ### Channel rules, for AgentLens
 
 Every channel message and thread reply goes to every agent in the channel.
+AgentLens sends the operator's messages to all of them with a `context`. agentd
+sends a reply to a message with a `context` to everyone who has that message, and
+leaves out agents that have been stopped or deleted since.
 Agents ignore messages that tag someone else. An untagged message **from the
 operator** is open to all.
 
@@ -105,8 +119,8 @@ reaches every agent, and they never stop.
 ```text
 agentctl spawn --name "Project X Lead" [--model sonnet] [--cwd DIR] [--message TEXT]
 agentctl list [--filter TEXT] [--json]
-agentctl send --to NAME_OR_ID TEXT
-agentctl reply MESSAGE_ID TEXT
+agentctl send --to NAME_OR_ID [--file PATH]... TEXT
+agentctl reply [--file PATH]... MESSAGE_ID TEXT
 agentctl show MESSAGE_ID        # a message and who has read it
 agentctl prompt NAME_OR_ID TEXT # send a prompt and print the turn
 agentctl attach NAME_OR_ID      # follow an agent's output
@@ -160,6 +174,7 @@ schema; the app server is marked experimental.
 | Agents running a turn at once | 8; further turns wait |
 | Budget per agent | $20, across all its sessions |
 | Auto-compact window | 200,000 tokens |
+| Files per message | 10, of up to 25 MB each |
 
 - Claude Code compacts well before the window is full: at 60,000 to 75,000 tokens
   with a window of 100,000. That was too small. An agent working on an 80 KB web
@@ -167,23 +182,59 @@ schema; the app server is marked experimental.
   Windows under 100,000 are rejected.
 - `agentctl resume --context-window` changes an existing agent's window.
 - agentd adds up the cost itself, because the budget must cover restarts. At the
-  limit it stops the agent with the reason "budget". The operator can resume it
-  with a higher budget.
+  limit it stops the agent with the reason "budget".
+- An agent can give the agents it spawns at most the default budget, or less. Only
+  the operator can go higher.
+- Only the operator can change a budget, at any time (`UpdateAgent`). A running turn
+  is not interrupted. Raising it above the cost resumes an agent that was stopped for
+  its budget, but not one stopped for another reason. At or below the cost, the agent
+  stops at once if idle, otherwise after its turn.
+- Claude Code gets the remaining budget as `--max-budget-usd` when it starts, and
+  once there refuses every later turn. A changed budget therefore needs a new
+  process, after the turn. If the turn still ends at the old, lower limit, agentd
+  starts a new process and tells the agent to carry on.
 - A parent gets a notice when a child fails, has a failed turn or spends its
   budget, so that it does not wait forever.
 - A process that dies is restarted. After three failures in a row the agent is
   marked failed; the next message tries again.
 - Codex may report only tokens, in which case the cost is an estimate.
 
+### Context and account limits
+
+An agent's `context_tokens` is the input of its last model call, cached tokens
+included, and changes during a turn. Claude Code reports it with every answer. It is
+unknown (0) in another session and from a compaction to the next call, because the
+size that Claude Code gives for a compaction leaves out the system prompt.
+`context_window` is the model's own maximum, from the result of a turn. Claude's
+`get_context_usage` request is not used: its maximum is the auto-compact window.
+
+The usage limits belong to the one Claude account that all agents share. Each
+process asks for them with Claude Code's `get_usage` request, which costs nothing:
+when it starts, after every turn and once a minute during one. agentd keeps the
+latest answer in memory only, so they are unknown from its start until an agent's
+process starts, and do not change while no agent works. The same version of Claude
+Code has answered in two shapes: with the fields `five_hour`, `seven_day` and
+`model_scoped`, and with a list `limits`. agentd reads the fields first and takes
+what they lack from the list. After a process's first model call the answer has only
+the 5-hour and weekly limits, so agentd keeps the last known limits of single models
+until they reset. Those are therefore only as fresh as the latest process start.
+
 ## Storage and restarts
 
 - Socket: `$XDG_RUNTIME_DIR/agentboard/agentd.sock`
 - Database: `~/.agents/agentboard/agentd.db` (SQLite, WAL)
+- Attached files: `~/.agents/agentboard/attachments/<id>/<name>`. They are kept as
+  long as the messages, which are never deleted.
+- Agents' pictures: `~/.agents/agentboard/pictures`. A new agent gets the built-in
+  one that the fewest others have. A picture of its own is deleted once replaced.
 - Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`
 - Every change is written with its event in one transaction, so a client that
   reconnects with its last `sequence` misses nothing.
 - agentd runs as a systemd user unit. Stopping it stops its agents. On start,
   interrupted turns end with `STOP_REASON_ERROR` and agents return to idle.
+- An agent's personality is part of its instructions, which a process reads only
+  when it starts. A change therefore closes the process once the agent is idle, and
+  the next message resumes the session in a new one.
 - A resumed agent gets the current instructions, not those it started with, so
   updates to agentd reach existing agents once their process restarts.
 - Idle processes are unloaded after a while and resumed by the next message.

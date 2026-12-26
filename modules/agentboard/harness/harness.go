@@ -70,12 +70,22 @@ type (
 		ID, Output string
 		Failed     bool
 	}
+	// Compacted means the context shrank to a size that is not known yet.
 	Compacted struct{}
-	TurnEnded struct {
+	// ContextUsed reports the context's size. Zero means no news.
+	ContextUsed struct {
+		Tokens int64 // At the last model call.
+		Window int64 // The model's maximum.
+	}
+	// LimitsReported carries the account's usage limits.
+	LimitsReported struct{ Limits *pb.AccountLimits }
+	TurnEnded      struct {
 		Reason pb.StopReason
 		Error  string
 		// Usage is this turn's share, not a running total.
 		Usage *pb.Usage
+		// BudgetSpent is set if the turn ended at Options.BudgetUSD.
+		BudgetSpent bool
 	}
 )
 
@@ -87,4 +97,6 @@ func (Thought) event()        {}
 func (ToolCall) event()       {}
 func (ToolResult) event()     {}
 func (Compacted) event()      {}
+func (ContextUsed) event()    {}
+func (LimitsReported) event() {}
 func (TurnEnded) event()      {}

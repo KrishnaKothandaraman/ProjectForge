@@ -19,15 +19,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentService_SpawnAgent_FullMethodName   = "/agentboard.v1.AgentService/SpawnAgent"
-	AgentService_GetAgent_FullMethodName     = "/agentboard.v1.AgentService/GetAgent"
-	AgentService_ListAgents_FullMethodName   = "/agentboard.v1.AgentService/ListAgents"
-	AgentService_StopAgent_FullMethodName    = "/agentboard.v1.AgentService/StopAgent"
-	AgentService_DeleteAgent_FullMethodName  = "/agentboard.v1.AgentService/DeleteAgent"
-	AgentService_SendMessage_FullMethodName  = "/agentboard.v1.AgentService/SendMessage"
-	AgentService_ReplyMessage_FullMethodName = "/agentboard.v1.AgentService/ReplyMessage"
-	AgentService_GetMessage_FullMethodName   = "/agentboard.v1.AgentService/GetMessage"
-	AgentService_WatchEvents_FullMethodName  = "/agentboard.v1.AgentService/WatchEvents"
+	AgentService_SpawnAgent_FullMethodName       = "/agentboard.v1.AgentService/SpawnAgent"
+	AgentService_GetAgent_FullMethodName         = "/agentboard.v1.AgentService/GetAgent"
+	AgentService_ListAgents_FullMethodName       = "/agentboard.v1.AgentService/ListAgents"
+	AgentService_StopAgent_FullMethodName        = "/agentboard.v1.AgentService/StopAgent"
+	AgentService_DeleteAgent_FullMethodName      = "/agentboard.v1.AgentService/DeleteAgent"
+	AgentService_UpdateAgent_FullMethodName      = "/agentboard.v1.AgentService/UpdateAgent"
+	AgentService_SetPicture_FullMethodName       = "/agentboard.v1.AgentService/SetPicture"
+	AgentService_SendMessage_FullMethodName      = "/agentboard.v1.AgentService/SendMessage"
+	AgentService_ReplyMessage_FullMethodName     = "/agentboard.v1.AgentService/ReplyMessage"
+	AgentService_GetMessage_FullMethodName       = "/agentboard.v1.AgentService/GetMessage"
+	AgentService_GetAccountLimits_FullMethodName = "/agentboard.v1.AgentService/GetAccountLimits"
+	AgentService_WatchEvents_FullMethodName      = "/agentboard.v1.AgentService/WatchEvents"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -47,12 +50,18 @@ type AgentServiceClient interface {
 	// Stops the subtree, then hides it and frees its names. History is kept.
 	// Same permission rule as StopAgent.
 	DeleteAgent(ctx context.Context, in *DeleteAgentRequest, opts ...grpc.CallOption) (*DeleteAgentResponse, error)
+	// Changes an agent's settings. Same permission rule as StopAgent.
+	UpdateAgent(ctx context.Context, in *UpdateAgentRequest, opts ...grpc.CallOption) (*UpdateAgentResponse, error)
+	// Changes an agent's picture. Agents may also change their own.
+	SetPicture(ctx context.Context, in *SetPictureRequest, opts ...grpc.CallOption) (*SetPictureResponse, error)
 	// Durably queues a message for one or more agents. Returns once stored.
 	SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*SendMessageResponse, error)
 	// Answers a message. The reply goes to the original sender and carries the
 	// original metadata, so a UI can place it in the right channel or thread.
 	ReplyMessage(ctx context.Context, in *ReplyMessageRequest, opts ...grpc.CallOption) (*ReplyMessageResponse, error)
 	GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*GetMessageResponse, error)
+	// How much of the account's usage limits is spent. All agents share them.
+	GetAccountLimits(ctx context.Context, in *GetAccountLimitsRequest, opts ...grpc.CallOption) (*GetAccountLimitsResponse, error)
 	// Replays stored events after a cursor, then streams live ones.
 	WatchEvents(ctx context.Context, in *WatchEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchEventsResponse], error)
 }
@@ -115,6 +124,26 @@ func (c *agentServiceClient) DeleteAgent(ctx context.Context, in *DeleteAgentReq
 	return out, nil
 }
 
+func (c *agentServiceClient) UpdateAgent(ctx context.Context, in *UpdateAgentRequest, opts ...grpc.CallOption) (*UpdateAgentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateAgentResponse)
+	err := c.cc.Invoke(ctx, AgentService_UpdateAgent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) SetPicture(ctx context.Context, in *SetPictureRequest, opts ...grpc.CallOption) (*SetPictureResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetPictureResponse)
+	err := c.cc.Invoke(ctx, AgentService_SetPicture_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentServiceClient) SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*SendMessageResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SendMessageResponse)
@@ -139,6 +168,16 @@ func (c *agentServiceClient) GetMessage(ctx context.Context, in *GetMessageReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetMessageResponse)
 	err := c.cc.Invoke(ctx, AgentService_GetMessage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) GetAccountLimits(ctx context.Context, in *GetAccountLimitsRequest, opts ...grpc.CallOption) (*GetAccountLimitsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAccountLimitsResponse)
+	err := c.cc.Invoke(ctx, AgentService_GetAccountLimits_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,12 +220,18 @@ type AgentServiceServer interface {
 	// Stops the subtree, then hides it and frees its names. History is kept.
 	// Same permission rule as StopAgent.
 	DeleteAgent(context.Context, *DeleteAgentRequest) (*DeleteAgentResponse, error)
+	// Changes an agent's settings. Same permission rule as StopAgent.
+	UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error)
+	// Changes an agent's picture. Agents may also change their own.
+	SetPicture(context.Context, *SetPictureRequest) (*SetPictureResponse, error)
 	// Durably queues a message for one or more agents. Returns once stored.
 	SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error)
 	// Answers a message. The reply goes to the original sender and carries the
 	// original metadata, so a UI can place it in the right channel or thread.
 	ReplyMessage(context.Context, *ReplyMessageRequest) (*ReplyMessageResponse, error)
 	GetMessage(context.Context, *GetMessageRequest) (*GetMessageResponse, error)
+	// How much of the account's usage limits is spent. All agents share them.
+	GetAccountLimits(context.Context, *GetAccountLimitsRequest) (*GetAccountLimitsResponse, error)
 	// Replays stored events after a cursor, then streams live ones.
 	WatchEvents(*WatchEventsRequest, grpc.ServerStreamingServer[WatchEventsResponse]) error
 	mustEmbedUnimplementedAgentServiceServer()
@@ -214,6 +259,12 @@ func (UnimplementedAgentServiceServer) StopAgent(context.Context, *StopAgentRequ
 func (UnimplementedAgentServiceServer) DeleteAgent(context.Context, *DeleteAgentRequest) (*DeleteAgentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteAgent not implemented")
 }
+func (UnimplementedAgentServiceServer) UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateAgent not implemented")
+}
+func (UnimplementedAgentServiceServer) SetPicture(context.Context, *SetPictureRequest) (*SetPictureResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetPicture not implemented")
+}
 func (UnimplementedAgentServiceServer) SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SendMessage not implemented")
 }
@@ -222,6 +273,9 @@ func (UnimplementedAgentServiceServer) ReplyMessage(context.Context, *ReplyMessa
 }
 func (UnimplementedAgentServiceServer) GetMessage(context.Context, *GetMessageRequest) (*GetMessageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMessage not implemented")
+}
+func (UnimplementedAgentServiceServer) GetAccountLimits(context.Context, *GetAccountLimitsRequest) (*GetAccountLimitsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAccountLimits not implemented")
 }
 func (UnimplementedAgentServiceServer) WatchEvents(*WatchEventsRequest, grpc.ServerStreamingServer[WatchEventsResponse]) error {
 	return status.Error(codes.Unimplemented, "method WatchEvents not implemented")
@@ -337,6 +391,42 @@ func _AgentService_DeleteAgent_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_UpdateAgent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateAgentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).UpdateAgent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_UpdateAgent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).UpdateAgent(ctx, req.(*UpdateAgentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_SetPicture_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetPictureRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).SetPicture(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_SetPicture_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).SetPicture(ctx, req.(*SetPictureRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentService_SendMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SendMessageRequest)
 	if err := dec(in); err != nil {
@@ -391,6 +481,24 @@ func _AgentService_GetMessage_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_GetAccountLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAccountLimitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).GetAccountLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_GetAccountLimits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).GetAccountLimits(ctx, req.(*GetAccountLimitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentService_WatchEvents_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(WatchEventsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -430,6 +538,14 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentService_DeleteAgent_Handler,
 		},
 		{
+			MethodName: "UpdateAgent",
+			Handler:    _AgentService_UpdateAgent_Handler,
+		},
+		{
+			MethodName: "SetPicture",
+			Handler:    _AgentService_SetPicture_Handler,
+		},
+		{
 			MethodName: "SendMessage",
 			Handler:    _AgentService_SendMessage_Handler,
 		},
@@ -440,6 +556,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetMessage",
 			Handler:    _AgentService_GetMessage_Handler,
+		},
+		{
+			MethodName: "GetAccountLimits",
+			Handler:    _AgentService_GetAccountLimits_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

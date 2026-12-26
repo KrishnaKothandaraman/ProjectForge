@@ -7,6 +7,7 @@ go_library(
 		"tmuxswitcher.go",
         "todolauncher.go",
     ],
+    deps = ["//modules/todos"],
     importpath = "projectforge/modules/launcher",
     visibility = ["//visibility:public"],
 )

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -603,6 +604,203 @@ func TestBudget(t *testing.T) {
 	}
 }
 
+func TestSpawnBudgetCap(t *testing.T) {
+	t.Parallel()
+	e := start(t, func(c *agentd.Config) { c.BudgetUSD = 7 })
+	spawn := func(ctx context.Context, name string, budget *float64, want codes.Code) (float64, error) {
+		t.Helper()
+		resp, err := e.agents.SpawnAgent(ctx, &pb.SpawnAgentRequest{Name: name, Config: &pb.AgentConfig{BudgetUsd: budget}})
+		e.code(err, want)
+		return resp.GetAgent().GetConfig().GetBudgetUsd(), err
+	}
+	for _, budget := range []float64{7.01, math.Inf(1)} {
+		if _, err := spawn(e.as(e.chief), "High", &budget, codes.PermissionDenied); !strings.Contains(err.Error(), "at most $7.00") {
+			t.Errorf("error = %v", err)
+		}
+	}
+	for name, c := range map[string]struct {
+		ctx    context.Context
+		budget *float64
+		want   float64
+	}{
+		"Default":  {e.as(e.chief), nil, 7},
+		"Equal":    {e.as(e.chief), new(7.0), 7},
+		"Lower":    {e.as(e.chief), new(2.0), 2},
+		"Operator": {e.ctx, new(50.0), 50},
+	} {
+		if got, _ := spawn(c.ctx, name, c.budget, codes.OK); got != c.want {
+			t.Errorf("%s got a budget of %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestChangeBudget(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	set := func(ctx context.Context, a *pb.Agent, budget float64, want codes.Code) *pb.Agent {
+		t.Helper()
+		resp, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, BudgetUsd: &budget})
+		e.code(err, want)
+		return resp.GetAgent()
+	}
+	stopped, idle := pb.AgentState_AGENT_STATE_STOPPED, pb.AgentState_AGENT_STATE_IDLE
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	for _, bad := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		set(e.ctx, lead, bad, codes.InvalidArgument)
+	}
+	set(e.as(e.chief), lead, 5, codes.PermissionDenied)
+	set(e.as(lead), lead, 5, codes.PermissionDenied)
+	if got := e.get(lead).Config.GetBudgetUsd(); got != 1 {
+		t.Fatalf("budget = %v", got)
+	}
+
+	// An idle agent's process has the old limit, so the next turn needs a new one.
+	first := e.pid(lead)
+	e.untilState(lead, idle)
+	set(e.ctx, lead, 1, codes.OK)
+	if e.pid(lead) != first {
+		t.Error("restarted without a change")
+	}
+	e.untilState(lead, idle)
+	set(e.ctx, lead, 3, codes.OK)
+	if said, _, err := e.prompt(lead, "!cost 1.5\n!say past the old limit"); err != nil || said != "past the old limit" {
+		t.Errorf("said %q, %v", said, err)
+	}
+
+	// At or below the cost an idle agent stops at once.
+	e.untilState(lead, idle)
+	if got := set(e.ctx, lead, 1, codes.OK); got.State != stopped || got.StateReason != "budget" {
+		t.Errorf("lowered: %v", got)
+	}
+	e.untilMessage("spent its budget")
+	if got := set(e.ctx, lead, 1.2, codes.OK); got.State != stopped || got.Config.GetBudgetUsd() != 1.2 {
+		t.Errorf("still too low: %v", got)
+	}
+	if got := set(e.ctx, lead, 4, codes.OK); got.State != idle || got.StateReason != "" {
+		t.Errorf("raised: %v", got)
+	}
+
+	// A message that waits while the agent is stopped goes out afterwards.
+	started := filepath.Join(e.dir, "started")
+	e.send("!sh touch "+started+"; sleep 0.3", lead)
+	e.until("the turn", func() bool { _, err := os.Stat(started); return err == nil })
+	if got := set(e.ctx, lead, 0.5, codes.OK); got.State != pb.AgentState_AGENT_STATE_RUNNING {
+		t.Errorf("a turn was interrupted: %v", got)
+	}
+	waiting := e.send("!say later\n!error stop reading", lead)
+	e.untilState(lead, stopped)
+	set(e.ctx, lead, 6, codes.OK)
+	e.untilDelivery(waiting, pb.DeliveryState_DELIVERY_STATE_READ)
+	e.untilState(lead, idle)
+
+	// An agent stopped for another reason stays stopped.
+	_, err := e.agents.StopAgent(e.ctx, &pb.StopAgentRequest{AgentId: lead.Id})
+	e.check(err)
+	if got := set(e.ctx, lead, 9, codes.OK); got.State != stopped || got.StateReason == "budget" {
+		t.Errorf("resumed an agent stopped on request: %v", got)
+	}
+}
+
+// A process keeps the limit that it started with, and refuses every turn after it.
+func TestRaiseBudgetDuringTurn(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	started := filepath.Join(e.dir, "started")
+	e.send("!sh touch "+started+"; sleep 0.3\n!cost 2\n!say never reached", lead)
+	e.until("the turn", func() bool { _, err := os.Stat(started); return err == nil })
+	_, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id, BudgetUsd: new(5.0)})
+	e.check(err)
+	next := e.send("!say next", lead)
+	e.untilMessage("carry on where you left off")
+	e.untilDelivery(next, pb.DeliveryState_DELIVERY_STATE_READ)
+	lead = e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if said, _, err := e.prompt(lead, "!say works"); err != nil || said != "works" {
+		t.Errorf("said %q, %v", said, err)
+	}
+}
+
+func TestResumeWithBudget(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	e.pid(lead) // Loads a process with the old limit.
+	lead = e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	resume := func(budget float64, want codes.Code) {
+		_, err := e.sessions.ResumeSession(e.ctx, &pb.ResumeSessionRequest{SessionId: lead.CurrentSessionId, BudgetUsd: &budget})
+		e.code(err, want)
+	}
+	resume(math.NaN(), codes.InvalidArgument)
+	resume(5, codes.OK)
+	if said, _, err := e.prompt(lead, "!cost 2\n!say past the old limit"); err != nil || said != "past the old limit" {
+		t.Errorf("said %q, %v", said, err)
+	}
+}
+
+func TestContextAndLimits(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	limits := func() []*pb.AccountLimit {
+		resp, err := e.agents.GetAccountLimits(e.ctx, &pb.GetAccountLimitsRequest{})
+		e.check(err)
+		return resp.Limits.GetLimits()
+	}
+	context := func(a *pb.Agent, prompt string, tokens, window int64) {
+		t.Helper()
+		if prompt != "" {
+			_, _, err := e.prompt(a, prompt)
+			e.check(err)
+		}
+		if got := e.untilState(a, pb.AgentState_AGENT_STATE_IDLE); got.ContextTokens != tokens || got.ContextWindow != window {
+			t.Errorf("after %q: context = %d of %d, want %d of %d", prompt, got.ContextTokens, got.ContextWindow, tokens, window)
+		}
+	}
+	context(e.chief, "", 0, 0)
+	if got := limits(); got != nil {
+		t.Errorf("limits before any process = %v", got)
+	}
+	// The process asks again when the turn has ended.
+	context(e.chief, "!context 30000\n!limit 42", 30_000, 1_000_000)
+	e.until("the new limits", func() bool {
+		got := limits()
+		return len(got) == 2 && got[0].UsedPercent == 42 && got[1].UsedPercent == 7
+	})
+	// A second agent reports the same account.
+	lead := e.spawn(e.ctx, "Lead", nil)
+	context(lead, "!context 500\n!limit 43", 500, 1_000_000)
+	e.until("the lead's limits", func() bool { return limits()[0].UsedPercent == 43 })
+	var seen []float64
+	e.watch(&pb.WatchEventsRequest{}, func(ev *pb.Event) bool {
+		if l := ev.GetAccountLimitsChanged().GetLimits(); l != nil {
+			seen = append(seen, l[0].UsedPercent)
+			if len(l) != 2 || l[1].Name != "Fable weekly" {
+				t.Errorf("a model's limit was lost: %v", l)
+			}
+		}
+		return slices.Contains(seen, 43)
+	})
+	// 0 is what each fresh process reports.
+	if !slices.Equal(seen, []float64{0, 42, 0, 43}) {
+		t.Errorf("limits in events = %v", seen)
+	}
+
+	context(e.chief, "!compact", 0, 1_000_000)
+	context(e.chief, "!context 9000", 9_000, 1_000_000)
+	first := e.get(e.chief).CurrentSessionId
+	resume := func() {
+		_, err := e.sessions.ResumeSession(e.ctx, &pb.ResumeSessionRequest{SessionId: first})
+		e.check(err)
+	}
+	resume()
+	context(e.chief, "", 9_000, 1_000_000)
+	_, err := e.sessions.NewSession(e.ctx, &pb.NewSessionRequest{AgentId: e.chief.Id})
+	e.check(err)
+	context(e.chief, "", 0, 1_000_000)
+	context(e.chief, "!context 100", 100, 1_000_000)
+	resume()
+	context(e.chief, "", 0, 1_000_000)
+}
+
 func TestChangeContextWindow(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -833,6 +1031,254 @@ func TestSendAndReplyValidation(t *testing.T) {
 	e.code(err, codes.InvalidArgument)
 }
 
+// pid tells which process an agent runs in.
+func (e *env) pid(a *pb.Agent) string {
+	e.t.Helper()
+	_, _, err := e.prompt(a, "!sh echo $PPID > "+filepath.Join(e.dir, a.Id))
+	e.check(err)
+	pid, err := os.ReadFile(filepath.Join(e.dir, a.Id))
+	e.check(err)
+	return string(pid)
+}
+
+func TestPersonality(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", nil)
+	set := func(ctx context.Context, a *pb.Agent, text string, want codes.Code) {
+		t.Helper()
+		_, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, Personality: &text})
+		e.code(err, want)
+	}
+	first := e.pid(lead)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	set(e.as(e.chief), lead, "  Dry wit \n", codes.OK)
+	if p := e.get(lead).Personality; p != "Dry wit" {
+		t.Errorf("personality = %q", p)
+	}
+	second := e.pid(lead)
+	if first == second {
+		t.Error("an idle agent kept its old instructions")
+	}
+	set(e.ctx, lead, "Dry wit", codes.OK)
+	_, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id})
+	e.check(err)
+	if third := e.pid(lead); third != second {
+		t.Error("restarted without a change")
+	}
+
+	// A running turn finishes first.
+	done := filepath.Join(e.dir, "done")
+	m := e.send("!sh sleep 0.5; echo $PPID > "+done, lead)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_RUNNING)
+	set(e.ctx, lead, "", codes.OK)
+	e.untilDelivery(m, pb.DeliveryState_DELIVERY_STATE_READ)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if during, err := os.ReadFile(done); err != nil || string(during) != second {
+		t.Errorf("the turn did not finish in its process: %q, %v", during, err)
+	}
+	if e.pid(lead) == second {
+		t.Error("a busy agent kept its old instructions")
+	}
+
+	set(e.as(lead), lead, "x", codes.PermissionDenied)
+	set(e.as(lead), e.chief, "x", codes.PermissionDenied)
+	set(e.ctx, &pb.Agent{Id: "nope"}, "x", codes.NotFound)
+	set(e.ctx, lead, strings.Repeat("é", 10_000), codes.OK)
+	set(e.ctx, lead, strings.Repeat("é", 10_001), codes.InvalidArgument)
+}
+
+func TestPictures(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	if name := e.get(e.chief).Picture.GetName(); name != "commander-eagle" {
+		t.Errorf("chief has %q", name)
+	}
+	seen := map[string]bool{}
+	var lead, other *pb.Agent
+	for i := range 24 {
+		lead, other = e.spawn(e.ctx, fmt.Sprint("Agent ", i), nil), lead
+		seen[lead.Picture.GetName()] = true
+		if _, err := os.Stat(lead.Picture.GetPath()); err != nil {
+			t.Error(err)
+		}
+	}
+	if len(seen) != 24 || seen["commander-eagle"] {
+		t.Errorf("24 agents have %d pictures: %v", len(seen), seen)
+	}
+
+	set := func(ctx context.Context, a *pb.Agent, req *pb.SetPictureRequest, want codes.Code) *pb.Picture {
+		t.Helper()
+		req.AgentId = a.Id
+		resp, err := e.agents.SetPicture(ctx, req)
+		e.code(err, want)
+		return resp.GetAgent().GetPicture()
+	}
+	image := func(data string) *pb.SetPictureRequest {
+		return &pb.SetPictureRequest{Picture: &pb.SetPictureRequest_Data{Data: []byte(data)}}
+	}
+	named := func(name string) *pb.SetPictureRequest {
+		return &pb.SetPictureRequest{Picture: &pb.SetPictureRequest_Name{Name: name}}
+	}
+	gif := set(e.as(lead), lead, image("GIF89a first"), codes.OK)
+	if data, err := os.ReadFile(gif.Path); err != nil || string(data) != "GIF89a first" || gif.Type != "image/gif" || gif.Name != "" {
+		t.Errorf("own picture = %v, %q, %v", gif, data, err)
+	}
+	fox := set(e.as(e.chief), lead, named("Fox"), codes.OK)
+	if _, err := os.Stat(gif.Path); !os.IsNotExist(err) {
+		t.Error("the replaced picture is still there:", err)
+	}
+	set(e.ctx, lead, image("\x89PNG\r\n\x1a\n"), codes.OK)
+	if _, err := os.Stat(fox.Path); err != nil {
+		t.Error("a built-in picture was removed:", err)
+	}
+	set(e.ctx, lead, image("<svg xmlns='http://www.w3.org/2000/svg'/>"), codes.InvalidArgument)
+	set(e.ctx, lead, image("GIF89a"+strings.Repeat("x", 2<<20)), codes.InvalidArgument)
+	set(e.ctx, lead, named("dragon"), codes.InvalidArgument)
+	set(e.ctx, lead, &pb.SetPictureRequest{}, codes.InvalidArgument)
+	set(e.as(lead), other, named("fox"), codes.PermissionDenied)
+
+	// Agents from before there were pictures get one.
+	e.stop()
+	st, err := store.Open(e.database())
+	e.check(err)
+	old, err := st.Agent(e.ctx, other.Id)
+	e.check(err)
+	old.Picture = nil
+	e.check(st.Tx(e.ctx, func(q *store.Queries) error { return q.PutAgent(e.ctx, old) }))
+	e.check(st.Close())
+	e.serve()
+	if e.get(other).Picture.GetName() == "" || e.get(lead).Picture.GetName() != "" {
+		t.Errorf("after a restart: %v, %v", e.get(other).Picture, e.get(lead).Picture)
+	}
+}
+
+func TestAttachments(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", nil)
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		e.check(os.WriteFile(path, []byte(text), 0o600))
+		return path
+	}
+	copies := func(want int) {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Join(filepath.Dir(e.database()), "attachments"))
+		if err != nil && !os.IsNotExist(err) || len(entries) != want {
+			t.Errorf("%d copies, %v; want %d", len(entries), err, want)
+		}
+	}
+	send := func(key string, want codes.Code, files ...string) *pb.Message {
+		t.Helper()
+		resp, err := e.agents.SendMessage(e.ctx, &pb.SendMessageRequest{RecipientAgentIds: []string{lead.Id}, Text: "x", IdempotencyKey: key, Files: files})
+		e.code(err, want)
+		return resp.GetMessage()
+	}
+	a, b := write("a.txt", "hello"), write("b.json", "{}")
+	big := write("big", "")
+	e.check(os.Truncate(big, 25<<20+1))
+	last, err := e.agents.SendMessage(e.ctx, &pb.SendMessageRequest{RecipientAgentIds: []string{lead.Id}, Text: "before"})
+	e.check(err)
+
+	e.check(func() error { // Files need no text.
+		_, err := e.agents.SendMessage(e.ctx, &pb.SendMessageRequest{RecipientAgentIds: []string{lead.Id}, Files: []string{dir}})
+		if status.Code(err) != codes.InvalidArgument || strings.Contains(err.Error(), "text is required") {
+			return fmt.Errorf("files without text: %v", err)
+		}
+		return nil
+	}())
+	send("", codes.NotFound, a, filepath.Join(dir, "missing"))
+	send("", codes.InvalidArgument, a, big)
+	send("", codes.InvalidArgument, dir)
+	send("", codes.InvalidArgument, "a.txt")
+	send("", codes.InvalidArgument, a, a, a, a, a, a, a, a, a, a, a)
+	_, err = e.agents.SendMessage(e.ctx, &pb.SendMessageRequest{RecipientAgentIds: []string{"nope"}, Text: "x", Files: []string{a}})
+	e.code(err, codes.NotFound)
+	_, err = e.agents.ReplyMessage(e.ctx, &pb.ReplyMessageRequest{MessageId: last.Message.Id, Text: "x", Files: []string{dir}})
+	e.code(err, codes.InvalidArgument)
+	copies(0)
+
+	first := send("k", codes.OK, a, b)
+	e.check(os.Remove(a))
+	e.check(os.WriteFile(b, []byte("changed"), 0o600))
+	if again := send("k", codes.OK, b); again.Id != first.Id || len(again.Attachments) != 2 {
+		t.Errorf("again = %v", again)
+	}
+	copies(2)
+	got, err := e.agents.GetMessage(e.ctx, &pb.GetMessageRequest{MessageId: first.Id})
+	e.check(err)
+	for i, want := range []struct{ name, kind, text string }{{"a.txt", "text/plain; charset=utf-8", "hello"}, {"b.json", "application/json", "{}"}} {
+		f := got.Message.Attachments[i]
+		text, err := os.ReadFile(f.Path)
+		if err != nil || string(text) != want.text || f.Name != want.name || f.Type != want.kind || f.Size != int64(len(want.text)) {
+			t.Errorf("attachment = %v, %q, %v", f, text, err)
+		}
+	}
+
+	reply, err := e.agents.ReplyMessage(e.as(lead), &pb.ReplyMessageRequest{MessageId: first.Id, Text: "plain"})
+	e.check(err)
+	if len(reply.Message.Attachments) != 0 {
+		t.Errorf("reply inherited %v", reply.Message.Attachments)
+	}
+	reply, err = e.agents.ReplyMessage(e.as(lead), &pb.ReplyMessageRequest{MessageId: first.Id, Text: "x", Files: []string{b}})
+	e.check(err)
+	if len(reply.Message.Attachments) != 1 {
+		t.Errorf("reply = %v", reply)
+	}
+	copies(3)
+}
+
+func TestReplyInGroup(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead, helper := e.spawn(e.ctx, "Lead", nil), e.spawn(e.ctx, "Helper", nil)
+	stopped, deleted := e.spawn(e.ctx, "Stopped", nil), e.spawn(e.ctx, "Deleted", nil)
+	send := func(ctx context.Context, group string, to ...*pb.Agent) *pb.Message {
+		t.Helper()
+		req := &pb.SendMessageRequest{Text: "x", Context: group}
+		for _, a := range to {
+			req.RecipientAgentIds = append(req.RecipientAgentIds, a.Id)
+		}
+		resp, err := e.agents.SendMessage(ctx, req)
+		e.check(err)
+		return resp.Message
+	}
+	reply := func(ctx context.Context, to *pb.Message, want ...*pb.Agent) *pb.Message {
+		t.Helper()
+		resp, err := e.agents.ReplyMessage(ctx, &pb.ReplyMessageRequest{MessageId: to.Id, Text: "y"})
+		e.check(err)
+		var got, ids []string
+		for _, r := range resp.Message.Deliveries {
+			got = append(got, r.AgentId)
+		}
+		for _, a := range want {
+			ids = append(ids, a.Id)
+		}
+		slices.Sort(got)
+		slices.Sort(ids)
+		if !slices.Equal(got, ids) {
+			t.Errorf("reply went to %v, want %v", got, ids)
+		}
+		return resp.Message
+	}
+	all := []*pb.Agent{e.chief, lead, helper, stopped, deleted}
+	m := send(e.ctx, "#x", all...)
+	answer := reply(e.as(lead), m, e.chief, helper, stopped, deleted)
+	_, err := e.agents.StopAgent(e.ctx, &pb.StopAgentRequest{AgentId: stopped.Id})
+	e.check(err)
+	_, err = e.agents.DeleteAgent(e.ctx, &pb.DeleteAgentRequest{AgentId: deleted.Id})
+	e.check(err)
+	reply(e.as(lead), m, e.chief, helper)
+	reply(e.as(helper), answer, e.chief, lead) // To an agent's message.
+	reply(e.ctx, m, e.chief, lead, helper)     // From the operator.
+
+	// Without a group only the sender gets the reply.
+	reply(e.as(lead), send(e.ctx, "", lead, helper))
+	reply(e.as(lead), send(e.as(e.chief), "", lead, helper), e.chief)
+}
+
 func TestWatchEvents(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -899,6 +1345,26 @@ func TestAgentctl(t *testing.T) {
 	id := strings.Fields(run("Sent m_", "send", "--to", "Fleet Chief,@Project X Helper", "--context", "#x", "-"))[1]
 	run("from stdin", "show", id)
 	run("Sent m_", "reply", id, "answer")
+	run("changed the picture of Project X Lead", "picture", "--agent", "Project X Lead", "fox")
+	gif := filepath.Join(t.TempDir(), "me.gif")
+	e.check(os.WriteFile(gif, []byte("GIF89a"), 0o600))
+	run("changed the picture of Project X Lead", "picture", "--file", gif, "--agent", "Project X Lead")
+	fail(1, "choose one of bear, cat", "picture", "--agent", "Project X Lead", "dragon")
+	fail(1, "not an image file", "picture", "--agent", "Project X Lead", "--file", filepath.Dir(gif))
+	fail(1, "no such file", "picture", "--agent", "Project X Lead", "--file", gif+"x")
+	fail(1, "no agent", "picture", "--agent", "nobody", "fox")
+	fail(2, "", "picture", "fox", "--file", gif)
+	e.check(os.Truncate(gif, 2<<20+1))
+	fail(1, "larger than 2 MB", "picture", "--agent", "Project X Lead", "--file", gif)
+	file := filepath.Join(t.TempDir(), "shot.png")
+	e.check(os.WriteFile(file, []byte("x"), 0o600))
+	t.Chdir(filepath.Dir(file)) // Relative paths are the caller's.
+	sent := strings.Fields(run("Sent m_", "reply", id, "--file", "shot.png", "--file", file, "answer"))[1]
+	if out := run(`"name": "shot.png"`, "show", sent); strings.Count(out, `"shot.png"`) != 2 {
+		t.Errorf("show:\n%s", out)
+	}
+	run("Sent m_", "send", "--to", "Fleet Chief", "--file", "shot.png", "look")
+	fail(1, "no file", "send", "--to", "Fleet Chief", "--file", "missing.png", "look")
 	run("[Bash] echo hi\nhello\n[turn ended: error oops]", "prompt", "Fleet Chief", "!sh echo hi\n!say hello\n!error oops")
 	run("", "cancel", "Fleet Chief")
 	run("Stopped 2 agent(s)", "stop", "Project X Lead", "--grace", "1s")

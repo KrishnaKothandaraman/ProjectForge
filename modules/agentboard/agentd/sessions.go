@@ -59,6 +59,9 @@ func (d *Daemon) switchSession(tx *txn, agent *pb.Agent, session *pb.Session) er
 	if p != nil && p.sessionID == session.Id {
 		p = nil // Already loaded.
 	}
+	if agent.CurrentSessionId != session.Id {
+		agent.ContextTokens = 0
+	}
 	agent.CurrentSessionId = session.Id
 	return d.detach(tx, agent, p, pb.AgentState_AGENT_STATE_IDLE, "", pb.StopReason_STOP_REASON_CANCELLED, "")
 }
@@ -108,14 +111,13 @@ func (d *Daemon) ResumeSession(ctx context.Context, req *pb.ResumeSessionRequest
 		return nil, err
 	}
 	if req.BudgetUsd != nil || req.AutoCompactTokens != nil {
-		caller, err := d.caller(ctx)
-		if err != nil {
+		if err := d.operatorOnly(ctx); err != nil {
 			return nil, err
 		}
-		if caller != nil {
-			return nil, status.Error(codes.PermissionDenied, "only the operator can change a budget or context window")
-		}
 		if req.BudgetUsd != nil {
+			if err := checkBudget(*req.BudgetUsd); err != nil {
+				return nil, err
+			}
 			agent.Config.BudgetUsd = req.BudgetUsd
 		}
 	}
@@ -124,7 +126,9 @@ func (d *Daemon) ResumeSession(ctx context.Context, req *pb.ResumeSessionRequest
 	}
 	if req.AutoCompactTokens != nil {
 		agent.Config.AutoCompactTokens = req.AutoCompactTokens
-		// The window is fixed when a process starts, so start a new one.
+	}
+	if req.BudgetUsd != nil || req.AutoCompactTokens != nil {
+		// Both are fixed when a process starts, so start a new one.
 		if p := d.live[agent.Id]; p != nil {
 			delete(d.live, agent.Id)
 			d.unload(p)

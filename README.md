@@ -24,6 +24,8 @@ cmd/todolauncher/
 The `SubCommand` interface lives in `modules/launcher`. The executable in
 `cmd/launcher` is the tmux session browser and starts the fzf command palette.
 The only launcher plugin is `TodoSwitcher`, used by `cmd/todolauncher`.
+The todo files and their workspaces are handled by `modules/todos`, which AgentLens
+uses too.
 
 Each plugin implements `Complete`, `Preview`, `Run`, and `Kill`. Todo selection
 creates the corresponding workspace and its `IMPLEMENTATION.md` symlink.
@@ -61,8 +63,70 @@ systemctl --user enable --now agentd
 /opt/apps/runtime/agentctl prompt "Fleet Chief" "Introduce yourself"
 ```
 
+Later versions of agentd, AgentLens and the web app are installed with
+`sh scripts/refresh.sh`, from a directory with the built programs. It can replace
+only one part, backs up what it replaces, and restarts only what changed; see
+`--help`. `scripts/versions` says which parts fit together. Test the script with
+`sh scripts/refresh_test.sh`.
+
 Settings are optional and go in `~/.agents/agentboard/config.json`; the fields are
 in `modules/agentboard/agentd/config.go`. After changing the `.proto` file, run
 `go generate ./modules/agentboard`.
 
 Run the tests with `modules/agentboard/cover.sh`.
+
+## AgentLens
+
+AgentLens is a Slack-like web app for talking to agents. Its backend lives here;
+the web app is in
+[ProjectForce-UI-Monorepo](https://github.com/KrishnaKothandaraman/ProjectForce-UI-Monorepo).
+
+```text
+browser --HTTP, server-sent events--> agentlens --gRPC, unix socket--> agentd
+                                       (own SQLite)
+```
+
+agentd knows nothing about conversations. AgentLens puts its IDs in message
+metadata, which agentd copies onto replies. Messages between two agents show up as
+read-only chats, also after an agent is deleted. Messages survive restarts of either
+side: AgentLens keeps its place in agentd's event log, and sends each message with
+an ID that agentd accepts only once.
+
+Agents attach files with `agentctl reply ID --file shot.png "..."`. agentd keeps a
+copy, and AgentLens serves it by ID at `/api/attachments/ID`. Images are shown;
+everything else, including SVG and HTML, is only offered as a download.
+
+The operator can send files too: up to 10 with a message, 25 MB each. AgentLens keeps
+them in `attachments`, next to its database, and gives agentd their paths.
+
+A channel is a chat with several agents about one agenda item, and Fleet Chief is
+always in it. Creating one also creates its todo in `~/.agents/todos` (`-todos` names
+another directory) and its workspace, unless an existing todo is chosen. A message
+goes to all members. `@Name` says who should answer; without it, any of them may.
+Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
+message can have a thread, in channels and direct chats alike.
+
+Each agent has a picture and can have a personality, which AgentLens can change. An
+agent changes its own picture with `agentctl picture fox` or
+`agentctl picture --file me.png`. The user's own picture is set in the sidebar and
+kept in AgentLens's database.
+
+Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
+Agents cannot give the agents they create more than that default. Only you can change
+a budget, in AgentLens at any time or with `agentctl resume --budget`
+while no turn runs. Raising it lets a stopped agent go on.
+
+It listens on 127.0.0.1 only and refuses requests from other websites, because
+agents can run commands on this machine.
+
+Install agentd and the web app first, then:
+
+```bash
+bazel build -c opt //cmd/agentlens
+sudo install -m 755 bazel-bin/cmd/agentlens/agentlens_/agentlens /opt/apps/runtime/
+cp modules/agentlens/deploy/agentlens.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now agentlens
+```
+
+Then open http://localhost:7717. Run the tests with `modules/agentlens/cover.sh`.

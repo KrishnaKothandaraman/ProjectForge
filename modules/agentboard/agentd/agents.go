@@ -131,6 +131,9 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 		return nil, status.Errorf(codes.ResourceExhausted, "%q is at the maximum depth of %d and cannot spawn agents", parent.Name, d.cfg.MaxDepth)
 	}
 	config := d.withDefaults(req.Config, parent)
+	if caller != nil && config.GetBudgetUsd() > d.cfg.BudgetUSD {
+		return nil, status.Errorf(codes.PermissionDenied, "a budget of $%.2f is too high: agents can give at most $%.2f, and only the operator can go higher", config.GetBudgetUsd(), d.cfg.BudgetUSD)
+	}
 	if d.harnesses[config.Harness] == nil {
 		return nil, status.Errorf(codes.InvalidArgument, "harness %q is not configured", config.Harness)
 	}
@@ -163,6 +166,12 @@ func (d *Daemon) SpawnAgent(ctx context.Context, req *pb.SpawnAgentRequest) (*pb
 func (d *Daemon) GetAgent(ctx context.Context, req *pb.GetAgentRequest) (*pb.GetAgentResponse, error) {
 	agent, err := d.agent(ctx, req.AgentId)
 	return &pb.GetAgentResponse{Agent: agent}, err
+}
+
+func (d *Daemon) GetAccountLimits(context.Context, *pb.GetAccountLimitsRequest) (*pb.GetAccountLimitsResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return &pb.GetAccountLimitsResponse{Limits: d.limits}, nil
 }
 
 func (d *Daemon) ListAgents(ctx context.Context, req *pb.ListAgentsRequest) (*pb.ListAgentsResponse, error) {

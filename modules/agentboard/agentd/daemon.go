@@ -3,6 +3,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -10,10 +11,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -42,6 +45,9 @@ type Daemon struct {
 
 	cfg       Config
 	socket    string
+	files     string                 // Directory of attachments.
+	pictures  string                 // Directory of agents' pictures.
+	builtIn   map[string]*pb.Picture // by name
 	store     *store.Store
 	harnesses map[string]harness.Harness
 
@@ -49,6 +55,7 @@ type Daemon struct {
 	live     map[string]*process // by agent ID
 	draining map[string]bool     // agents being stopped
 	crashes  map[string]int      // in a row, by agent ID
+	limits   *pb.AccountLimits   // as last reported by any process
 	closing  bool
 	changed  chan struct{} // closed and replaced after every commit
 	stop     chan struct{} // closed by Close
@@ -62,17 +69,24 @@ type process struct {
 	sessionID string
 	turnID    string // empty between turns
 	idleSince time.Time
+	stale     bool    // Its instructions or limits are outdated.
+	budget    float64 // The agent's budget when it started.
 }
 
-// New opens the daemon on a store and starts delivering waiting messages.
-func New(ctx context.Context, cfg Config, socket string, st *store.Store, harnesses map[string]harness.Harness) (*Daemon, error) {
+// New opens the daemon on a store and starts delivering waiting messages. dir
+// is the directory for attachments and pictures.
+func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, harnesses map[string]harness.Harness) (*Daemon, error) {
 	if harnesses[cfg.DefaultHarness] == nil {
 		return nil, fmt.Errorf("default harness %q is not configured", cfg.DefaultHarness)
 	}
 	d := &Daemon{
 		cfg: cfg, socket: socket, store: st, harnesses: harnesses,
+		files: filepath.Join(dir, "attachments"), pictures: filepath.Join(dir, "pictures"),
 		live: map[string]*process{}, draining: map[string]bool{}, crashes: map[string]int{},
 		changed: make(chan struct{}), stop: make(chan struct{}),
+	}
+	if err := d.unpackPictures(); err != nil {
+		return nil, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -101,6 +115,14 @@ func (d *Daemon) recover(ctx context.Context) error {
 			return err
 		}
 		for _, agent := range agents {
+			if agent.Picture == nil { // From before there were pictures.
+				if err := d.assignPicture(tx, agent); err != nil {
+					return err
+				}
+				if err := tx.saveAgent(agent); err != nil {
+					return err
+				}
+			}
 			if agent.State == pb.AgentState_AGENT_STATE_RUNNING {
 				if err := tx.endTurn(agent, "", pb.StopReason_STOP_REASON_ERROR, "agentd restarted"); err != nil {
 					return err
@@ -240,10 +262,14 @@ func (tx *txn) notifyParent(child *pb.Agent, text string) error {
 	if child.ParentId == "" {
 		return nil
 	}
+	return tx.notify(child.ParentId, fmt.Sprintf("Your agent %q (%s) %s.", child.Name, child.Id, text))
+}
+
+func (tx *txn) notify(agentID, text string) error {
 	return tx.addMessage(&pb.Message{
 		Sender: &pb.Participant{Kind: &pb.Participant_Client{Client: systemClient}},
-		Text:   fmt.Sprintf("Your agent %q (%s) %s. This is a notice; do not reply to it.", child.Name, child.Id, text),
-	}, []string{child.ParentId}, "")
+		Text:   text + " This is a notice; do not reply to it.",
+	}, []string{agentID}, "")
 }
 
 func (d *Daemon) withDefaults(config *pb.AgentConfig, parent *pb.Agent) *pb.AgentConfig {
@@ -275,6 +301,9 @@ func (d *Daemon) createAgent(tx *txn, agent *pb.Agent) (*pb.Agent, error) {
 	agent.Usage = &pb.Usage{}
 	session := newSession(agent)
 	agent.CurrentSessionId = session.Id
+	if err := d.assignPicture(tx, agent); err != nil {
+		return nil, err
+	}
 	if err := tx.saveAgent(agent); err != nil {
 		return nil, err
 	}
@@ -418,7 +447,7 @@ func (d *Daemon) load(ctx context.Context, agent *pb.Agent, h harness.Harness) (
 	if err != nil {
 		return nil, err
 	}
-	p := &process{Session: running, agentID: agent.Id, sessionID: session.Id, idleSince: time.Now()}
+	p := &process{Session: running, agentID: agent.Id, sessionID: session.Id, idleSince: time.Now(), budget: agent.Config.GetBudgetUsd()}
 	d.live[agent.Id] = p
 	d.tasks.Go(func() { d.follow(p) })
 	return p, nil
@@ -462,7 +491,7 @@ func (d *Daemon) follow(p *process) {
 
 func (d *Daemon) apply(p *process, event harness.Event) error {
 	ctx := context.Background()
-	budgetSpent := false
+	budget := budgetLeft
 	err := d.write(ctx, func(tx *txn) error {
 		update := &pb.SessionUpdate{AgentId: p.agentID, SessionId: p.sessionID, TurnId: p.turnID}
 		switch e := event.(type) {
@@ -509,11 +538,37 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 				status = pb.ToolCallStatus_TOOL_CALL_STATUS_FAILED
 			}
 			update.Kind = &pb.SessionUpdate_ToolCallUpdate{ToolCallUpdate: &pb.ToolCallUpdate{Id: e.ID, Status: status, Output: e.Output}}
+		case harness.ContextUsed:
+			agent, err := tx.Agent(ctx, p.agentID)
+			if err != nil {
+				return err
+			}
+			tokens, window := cmp.Or(e.Tokens, agent.ContextTokens), cmp.Or(e.Window, agent.ContextWindow)
+			if tokens == agent.ContextTokens && window == agent.ContextWindow {
+				return nil
+			}
+			agent.ContextTokens, agent.ContextWindow = tokens, window
+			return tx.saveAgent(agent)
+		case harness.LimitsReported:
+			limits := mergeLimits(d.limits, e.Limits, time.Now())
+			if proto.Equal(d.limits, limits) {
+				return nil
+			}
+			d.limits = limits
+			return tx.emit(&pb.Event{Kind: &pb.Event_AccountLimitsChanged{AccountLimitsChanged: limits}})
 		case harness.Compacted:
+			agent, err := tx.Agent(ctx, p.agentID)
+			if err != nil {
+				return err
+			}
+			agent.ContextTokens = 0
+			if err := tx.saveAgent(agent); err != nil {
+				return err
+			}
 			update.Kind = &pb.SessionUpdate_Compaction{Compaction: &pb.Compaction{}}
 		case harness.TurnEnded:
 			var err error
-			budgetSpent, err = d.turnEnded(tx, p, e)
+			budget, err = d.turnEnded(tx, p, e)
 			return err
 		}
 		return tx.saveUpdate(update)
@@ -522,21 +577,44 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 		return err
 	}
 	if _, ended := event.(harness.TurnEnded); ended {
-		if budgetSpent {
+		if budget != budgetLeft {
 			err = d.write(ctx, func(tx *txn) error {
 				agent, err := tx.Agent(ctx, p.agentID)
 				if err != nil {
 					return err
 				}
-				if err := d.halt(tx, agent, "budget"); err != nil {
+				if budget == budgetSpent {
+					return d.stopForBudget(tx, agent)
+				}
+				// The process refuses further turns, so replace it.
+				if err := d.detach(tx, agent, p, pb.AgentState_AGENT_STATE_IDLE, "", pb.StopReason_STOP_REASON_CANCELLED, ""); err != nil {
 					return err
 				}
-				return tx.notifyParent(agent, "was stopped because it spent its budget")
+				return tx.notify(agent.Id, "Your last turn was cut off at your old budget. The operator has raised it, so carry on where you left off.")
 			})
+		} else if p.stale {
+			var agent *pb.Agent
+			if agent, err = d.store.Agent(ctx, p.agentID); err == nil {
+				d.unloadStale(p, agent)
+			}
 		}
 		d.pump()
 	}
 	return err
+}
+
+// mergeLimits keeps what is known about limits that a new report leaves out,
+// until they reset. After its first model call Claude Code no longer reports the
+// limits of single models.
+func mergeLimits(old, reported *pb.AccountLimits, now time.Time) *pb.AccountLimits {
+	merged := &pb.AccountLimits{Limits: slices.Clone(reported.GetLimits())}
+	for _, l := range old.GetLimits() {
+		expired := l.ResetTime != nil && !l.ResetTime.AsTime().After(now)
+		if !expired && !slices.ContainsFunc(reported.GetLimits(), func(r *pb.AccountLimit) bool { return r.Name == l.Name }) {
+			merged.Limits = append(merged.Limits, l)
+		}
+	}
+	return merged
 }
 
 func addUsage(total, turn *pb.Usage) {
@@ -546,50 +624,67 @@ func addUsage(total, turn *pb.Usage) {
 	total.CostEstimated = total.CostEstimated || turn.GetCostEstimated()
 }
 
-func (d *Daemon) turnEnded(tx *txn, p *process, e harness.TurnEnded) (budgetSpent bool, err error) {
+// budgetState is what the end of a turn found out about the agent's budget.
+type budgetState int
+
+const (
+	budgetLeft   budgetState = iota
+	budgetSpent              // The agent has to stop.
+	budgetRaised             // The process ended the turn at an earlier, lower budget.
+)
+
+// budgetReason is the state reason of agents that were stopped for their budget.
+const budgetReason = "budget"
+
+func (d *Daemon) turnEnded(tx *txn, p *process, e harness.TurnEnded) (budgetState, error) {
 	delete(d.crashes, p.agentID)
 	session, err := tx.Session(tx.ctx, p.sessionID)
 	if err != nil {
-		return false, err
+		return budgetLeft, err
 	}
 	addUsage(session.Usage, e.Usage)
 	session.UpdateTime = timestamppb.Now()
 	if err := tx.PutSession(tx.ctx, session); err != nil {
-		return false, err
+		return budgetLeft, err
 	}
 	if err := tx.saveUpdate(&pb.SessionUpdate{
 		AgentId: p.agentID, SessionId: p.sessionID, TurnId: p.turnID,
 		Kind: &pb.SessionUpdate_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: e.Reason, Error: e.Error, Usage: e.Usage}},
 	}); err != nil {
-		return false, err
+		return budgetLeft, err
 	}
 	p.turnID = ""
 	p.idleSince = time.Now()
 
 	agent, err := tx.Agent(tx.ctx, p.agentID)
 	if err != nil {
-		return false, err
+		return budgetLeft, err
 	}
 	addUsage(agent.Usage, e.Usage)
 	agent.LastActiveTime = timestamppb.Now()
 	// Messages the process holds but has not read start the next turn.
 	unread, err := tx.MessageIDs(tx.ctx, p.agentID, pb.DeliveryState_DELIVERY_STATE_DELIVERED)
 	if err != nil {
-		return false, err
+		return budgetLeft, err
 	}
 	if len(unread) == 0 {
 		agent.State = pb.AgentState_AGENT_STATE_IDLE
 	}
 	if err := tx.saveAgent(agent); err != nil {
-		return false, err
+		return budgetLeft, err
 	}
-	if agent.Usage.CostUsd >= agent.Config.GetBudgetUsd() {
-		return true, nil
+	switch budget := agent.Config.GetBudgetUsd(); {
+	case agent.Usage.CostUsd >= budget:
+		return budgetSpent, nil
+	case e.BudgetSpent && budget > p.budget:
+		return budgetRaised, nil
+	case e.BudgetSpent:
+		return budgetSpent, nil // Only rounding is left.
 	}
 	if e.Reason == pb.StopReason_STOP_REASON_ERROR {
-		return false, tx.notifyParent(agent, "had a turn fail: "+e.Error)
+		return budgetLeft, tx.notifyParent(agent, "had a turn fail: "+e.Error)
 	}
-	return false, nil
+	return budgetLeft, nil
 }
 
 // crashed handles a process that could not start or died during a turn. It

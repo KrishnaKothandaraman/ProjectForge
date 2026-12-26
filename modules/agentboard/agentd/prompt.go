@@ -22,6 +22,8 @@ agentctl reply m_abc - <<'EOF'
 your answer
 EOF
 
+To send files with a message, add --file PATH to agentctl reply or agentctl send, once per file: agentctl reply m_abc --file shot.png "Here it is". The operator sees images in the chat, so attach a screenshot rather than giving its path. The files are copied, so you can delete yours afterwards. Files sent to you are listed at the end of the message, with the path to read each one from.
+
 When to answer:
 - No context attribute: a direct message, meant for you alone. If it asks for something, always answer with agentctl reply, whether it comes from an agent or the operator.
 - With a context attribute: a group message that everyone there received. Its tagged attribute decides:
@@ -35,7 +37,9 @@ Keep replies short. Send the result, not progress reports.
 Working with other agents:
 - agentctl list --filter TEXT finds agents by name or description.
 - agentctl send --to "Agent Name" - <<'EOF' ... EOF writes to an agent. Do not wait or poll for the answer. End your turn; the answer arrives as a new message.
-- When you ask someone on another person's behalf, reply to that person once you have the answer.`
+- When you ask someone on another person's behalf, reply to that person once you have the answer.
+
+Your profile picture is what the operator sees next to your messages. Change it when asked, or when another suits you better: agentctl picture fox takes a built-in animal, agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`
 
 const spawnInstructions = `You can create agents below you:
 - agentctl spawn --name "Project X Helper" --description "what it does" --model MODEL --cwd DIR --message "its task" creates one. Names are unique. Its task must say everything it needs to know.
@@ -54,6 +58,9 @@ func systemPrompt(cfg Config, agent, parent *pb.Agent) string {
 		fmt.Fprintf(&b, "Your parent, who created you, is %q.\n", parent.Name)
 	} else {
 		b.WriteString("You are the root of the team: every other agent is below you, and you coordinate them for the operator.\n")
+	}
+	if agent.Personality != "" {
+		fmt.Fprintf(&b, "\nThe operator gave you this personality. Let it show in what you write to others, but not at the cost of your work:\n%s\n", agent.Personality)
 	}
 	b.WriteString("\n" + cfg.Instructions + "\n")
 	if agent.Depth < cfg.MaxDepth {
@@ -122,5 +129,10 @@ func envelope(m *pb.Message, senderName, recipient string, names []string) strin
 			note = "\n(You were not tagged. This is for your information: do not reply or act on it.)"
 		}
 	}
-	return fmt.Sprintf("<message %s>\n%s\n</message>%s", attributes, m.Text, note)
+	text := m.Text
+	for _, a := range m.Attachments {
+		text += fmt.Sprintf("\n<attachment name=\"%s\" type=\"%s\" size=\"%d\" path=\"%s\" />",
+			html.EscapeString(a.Name), html.EscapeString(a.Type), a.Size, html.EscapeString(a.Path))
+	}
+	return fmt.Sprintf("<message %s>\n%s\n</message>%s", attributes, text, note)
 }
