@@ -2,13 +2,35 @@
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
-from backend.archive.sync_mfapi_holdings import build_marks, sync
+from backend.archive.sync_mfapi_holdings import ATTEMPTS, build_marks, fetch_history, sync
+
+
+@patch("backend.archive.sync_mfapi_holdings.time.sleep")
+@patch("backend.archive.sync_mfapi_holdings.urlopen")
+class FetchHistoryTest(unittest.TestCase):
+    def test_retries_after_a_timeout(self, urlopen, _sleep) -> None:
+        urlopen.side_effect = [TimeoutError("timed out"), io.BytesIO(b'{"status": "SUCCESS"}')]
+        self.assertEqual(fetch_history(123, "2026-03-02", "2026-03-03"), {"status": "SUCCESS"})
+
+    def test_stops_with_a_short_message_when_the_service_stays_down(self, urlopen, _sleep) -> None:
+        urlopen.side_effect = TimeoutError("timed out")
+        with self.assertRaisesRegex(SystemExit, "Nothing was changed"):
+            fetch_history(123, "2026-03-02", "2026-03-03")
+        self.assertEqual(urlopen.call_count, ATTEMPTS)
+
+    def test_does_not_retry_an_unknown_fund(self, urlopen, _sleep) -> None:
+        urlopen.side_effect = HTTPError("https://example.test", 404, "Not Found", {}, None)
+        with self.assertRaises(HTTPError):
+            fetch_history(123, "2026-03-02", "2026-03-03")
+        self.assertEqual(urlopen.call_count, 1)
 
 
 class MfapiSyncTest(unittest.TestCase):

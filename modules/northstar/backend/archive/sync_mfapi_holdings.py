@@ -13,9 +13,11 @@ import argparse
 import json
 import os
 import ssl
+import time
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid5, NAMESPACE_URL
@@ -24,6 +26,7 @@ from backend.utils.data_dir import data_dir
 
 
 SOURCE_PREFIX = "MFAPI scheme "
+ATTEMPTS = 4
 
 
 def fetch_history(scheme_code: int, start_date: str, end_date: str) -> dict:
@@ -34,8 +37,21 @@ def fetch_history(scheme_code: int, start_date: str, end_date: str) -> dict:
     )
     system_ca = Path("/etc/ssl/cert.pem")
     ca_file = os.environ.get("SSL_CERT_FILE") or (str(system_ca) if system_ca.exists() else None)
-    with urlopen(request, timeout=30, context=ssl.create_default_context(cafile=ca_file)) as response:
-        return json.load(response)
+    context = ssl.create_default_context(cafile=ca_file)
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urlopen(request, timeout=30, context=context) as response:
+                return json.load(response)
+        except OSError as error:  # Timeouts, dropped connections and HTTP errors
+            if isinstance(error, HTTPError) and error.code < 500 and error.code != 429:
+                raise
+            if attempt == ATTEMPTS:
+                raise SystemExit(
+                    f"api.mfapi.in did not answer after {ATTEMPTS} attempts ({error}). "
+                    "Nothing was changed; try again later."
+                ) from error
+            print(f"api.mfapi.in did not answer ({error}); trying again.", flush=True)
+            time.sleep(2 ** attempt)
 
 
 def build_marks(config: dict, end_date: str) -> list[dict]:
