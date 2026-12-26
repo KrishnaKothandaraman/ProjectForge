@@ -89,7 +89,8 @@ agents can run commands on this machine.
 Install agentd and the web app first, then:
 
 ```bash
-go build -o ~/.agents/tools/ ./cmd/agentlens
+bazel build -c opt //cmd/agentlens
+sudo install -m 755 bazel-bin/cmd/agentlens/agentlens_/agentlens /opt/apps/runtime/
 cp modules/agentlens/deploy/agentlens.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agentlens

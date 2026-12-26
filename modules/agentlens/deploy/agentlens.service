@@ -4,7 +4,7 @@ Description=AgentLens web app
 After=agentd.service
 
 [Service]
-ExecStart=%h/.agents/tools/agentlens
+ExecStart=/opt/apps/runtime/agentlens -web /opt/apps/runtime/agentlens-web
 Restart=on-failure
 RestartSec=2
 

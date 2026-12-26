@@ -31,7 +31,7 @@ func main() {
 	port := flag.Int("port", 7717, "port on 127.0.0.1")
 	socket := flag.String("agentd", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "agentboard", "agentd.sock"), "agentd's unix socket")
 	database := flag.String("db", filepath.Join(home, ".agents", "agentlens", "agentlens.db"), "SQLite database")
-	app := flag.String("web", filepath.Join(home, ".agents", "agentlens", "web"), "directory with the built web app")
+	app := flag.String("web", "/opt/apps/runtime/agentlens-web", "directory with the built web app")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
