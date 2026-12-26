@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -20,6 +21,7 @@ import (
 const (
 	metaConversation = "agentlens_conversation"
 	metaMessage      = "agentlens_message"
+	metaThread       = "agentlens_thread"
 )
 
 const clientName = "agentlens"
@@ -54,7 +56,7 @@ func (s *Server) follow(ctx context.Context) error {
 	if _, err := live.Header(); err != nil {
 		return err
 	}
-	list, err := s.agents.ListAgents(ctx, &pb.ListAgentsRequest{})
+	list, err := s.agents.ListAgents(ctx, &pb.ListAgentsRequest{IncludeDeleted: true})
 	if err != nil {
 		return err
 	}
@@ -71,6 +73,13 @@ func (s *Server) follow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	limits, err := s.agents.GetAccountLimits(ctx, &pb.GetAccountLimitsRequest{})
+	if err != nil && status.Code(err) != codes.Unimplemented { // agentd may be older.
+		return err
+	}
+	s.mu.Lock()
+	s.limits = toLimits(limits.GetLimits())
+	s.mu.Unlock()
 	s.setAgents(list.Agents)
 	s.setConnected(true)
 
@@ -112,17 +121,26 @@ func (s *Server) sendPending(ctx context.Context) error {
 			return err
 		}
 		for _, m := range pending {
-			metadata, err := structpb.NewStruct(map[string]any{metaConversation: m.Conversation, metaMessage: m.ID})
-			if err != nil {
+			req, err := s.address(ctx, m)
+			var resp *pb.SendMessageResponse
+			if err == errNobody {
+				err = status.Error(codes.FailedPrecondition, err.Error())
+			} else if err != nil {
 				return err
+			} else {
+				metadata := map[string]any{metaConversation: m.Conversation, metaMessage: m.ID}
+				if m.ThreadID != "" {
+					metadata[metaThread] = m.ThreadID
+				}
+				if req.Metadata, err = structpb.NewStruct(metadata); err != nil {
+					return err
+				}
+				req.Client, req.IdempotencyKey = clientName, m.ID
+				resp, err = s.agents.SendMessage(ctx, req)
 			}
-			resp, err := s.agents.SendMessage(ctx, &pb.SendMessageRequest{
-				RecipientAgentIds: []string{m.Conversation}, Text: m.Text, Client: clientName,
-				IdempotencyKey: m.ID, Metadata: metadata,
-			})
 			switch status.Code(err) {
 			case codes.OK:
-				accepted, err := s.store.Accept(ctx, m.ID, resp.Message.Id)
+				accepted, err := s.store.Accept(ctx, m.ID, resp.Message.Id, s.recipients(resp.Message))
 				if err != nil {
 					return err
 				}
@@ -166,21 +184,57 @@ func (s *Server) applyMessage(ctx context.Context, agentd string, e *pb.Event) e
 		metadata := m.Metadata.GetFields()
 		conversation := metadata[metaConversation].GetStringValue()
 		change.AgentdID = m.Id
-		switch sender := m.Sender.GetAgentId(); {
+		var attachments []store.Attachment
+		for _, a := range m.Attachments {
+			attachments = append(attachments, store.Attachment{ID: a.Id, Name: a.Name, Type: a.Type, Size: a.Size, Path: a.Path})
+		}
+		add := func(id, conversation string) {
+			change.FromAgent = append(change.FromAgent, &store.Message{
+				ID: id, Conversation: conversation, AgentID: m.Sender.GetAgentId(), Text: m.Text, Time: m.CreateTime.AsTime(),
+				Attachments: attachments, ThreadID: metadata[metaThread].GetStringValue(),
+			})
+		}
+		sender := m.Sender.GetAgentId()
+		if conversation == "" && sender != "" && strings.HasPrefix(m.Context, "#") {
+			// An agent may write to a channel without being asked. It names
+			// the channel in the context.
+			channel, err := s.channel(ctx, func(c store.Channel) bool {
+				return "#"+c.Name == m.Context && slices.Contains(c.Members, sender)
+			})
+			if err != nil {
+				return err
+			}
+			if channel != nil {
+				conversation = channel.ID
+			}
+		}
+		switch {
+		case conversation == "" && sender != "":
+			// Agents talking to each other. A message to several agents shows
+			// up in the chat with each of them.
+			for i, d := range m.Deliveries {
+				id := m.Id
+				if i > 0 {
+					id += ":" + d.AgentId
+				}
+				add(id, store.Between(sender, d.AgentId))
+			}
 		case conversation == "":
-			// Not ours, such as agents talking to each other.
+			// From another client, such as agentctl.
 		case m.InReplyTo == "" && m.Sender.GetClient() == clientName:
 			change.Accepted = metadata[metaMessage].GetStringValue()
-		case m.InReplyTo != "" && sender != "":
-			change.Reply = &store.Message{Conversation: conversation, AgentID: sender, Text: m.Text, Time: m.CreateTime.AsTime()}
+			change.Recipients = s.recipients(m)
+		case sender != "":
+			add(m.Id, conversation)
 		}
 	}
 	if d := e.GetDeliveryChanged(); d != nil {
 		change.AgentdID, change.Status, change.Error = d.MessageId, statuses[d.Delivery.State], d.Delivery.Error
+		change.Recipient = store.Recipient{AgentID: d.Delivery.AgentId, Name: s.agentName(d.Delivery.AgentId)}
 	}
 	changed, err := s.store.Apply(ctx, agentd, e.Sequence, change)
-	if err == nil && changed != nil {
-		s.publishMessage(changed)
+	for _, m := range changed {
+		s.publishMessage(m)
 	}
 	return err
 }
@@ -190,11 +244,30 @@ func toAgent(a *pb.Agent) Agent {
 		pb.AgentState_AGENT_STATE_IDLE: "idle", pb.AgentState_AGENT_STATE_RUNNING: "running",
 		pb.AgentState_AGENT_STATE_STOPPED: "stopped", pb.AgentState_AGENT_STATE_FAILED: "failed",
 	}
+	compactWindow := a.Config.GetAutoCompactTokens()
+	if a.ContextWindow > 0 {
+		compactWindow = min(compactWindow, a.ContextWindow)
+	}
 	return Agent{
 		ID: a.Id, Name: a.Name, Description: a.Description, ParentID: a.ParentId,
 		State: states[a.State], StateReason: a.StateReason,
 		CostUSD: a.Usage.GetCostUsd(), BudgetUSD: a.Config.GetBudgetUsd(),
+		Deleted:     a.DeleteTime != nil,
+		Personality: a.Personality, Picture: pictureURL(a), picture: a.Picture,
+		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
 	}
+}
+
+func toLimits(reported *pb.AccountLimits) []Limit {
+	limits := []Limit{}
+	for _, l := range reported.GetLimits() {
+		limit := Limit{Name: l.Name, UsedPercent: l.UsedPercent}
+		if l.ResetTime != nil {
+			limit.ResetsAt = new(l.ResetTime.AsTime())
+		}
+		limits = append(limits, limit)
+	}
+	return limits
 }
 
 func (s *Server) setConnected(connected bool) {
@@ -202,7 +275,7 @@ func (s *Server) setConnected(connected bool) {
 	defer s.mu.Unlock()
 	if s.connected != connected {
 		s.connected = connected
-		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps})
+		s.publish(update{Type: "state", Agents: s.known, Steps: s.steps, Limits: s.limits})
 	}
 }
 
@@ -231,9 +304,15 @@ func (s *Server) applyLive(e *pb.Event) {
 		}
 		s.publish(update{Type: "agents", Agents: s.known})
 	case *pb.Event_AgentDeletedId:
-		s.known = slices.DeleteFunc(s.known, func(a Agent) bool { return a.ID == k.AgentDeletedId })
+		// Its chats remain, and they need its name.
+		for i := range s.known {
+			s.known[i].Deleted = s.known[i].Deleted || s.known[i].ID == k.AgentDeletedId
+		}
 		delete(s.steps, k.AgentDeletedId)
 		s.publish(update{Type: "agents", Agents: s.known})
+	case *pb.Event_AccountLimitsChanged:
+		s.limits = toLimits(k.AccountLimitsChanged)
+		s.publish(update{Type: "limits", Limits: s.limits})
 	case *pb.Event_SessionUpdate:
 		s.addStep(k.SessionUpdate)
 	}

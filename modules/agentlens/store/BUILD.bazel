@@ -2,7 +2,13 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "store",
-    srcs = ["store.go"],
+    srcs = [
+        "channels.go",
+        "files.go",
+        "me.go",
+        "store.go",
+        "threads.go",
+    ],
     importpath = "projectforge/modules/agentlens/store",
     visibility = ["//visibility:public"],
     deps = ["@org_modernc_sqlite//:go_default_library"],
@@ -10,6 +16,11 @@ go_library(
 
 go_test(
     name = "store_test",
-    srcs = ["store_test.go"],
+    srcs = [
+        "channels_test.go",
+        "files_test.go",
+        "me_test.go",
+        "store_test.go",
+    ],
     embed = [":store"],
 )

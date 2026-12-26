@@ -1,0 +1,136 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "lens.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func must[T any](t *testing.T) func(T, error) T {
+	return func(v T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func TestChannels(t *testing.T) {
+	ctx, s := context.Background(), open(t)
+	c := &Channel{Name: "ops", TodoID: "pf1", Members: []string{"a_1", "a_2"}}
+	if err := s.AddChannel(ctx, c); err != nil || c.ID == "" {
+		t.Fatal(c, err)
+	}
+	if err := s.AddChannel(ctx, &Channel{Name: "ops"}); err != ErrNameTaken {
+		t.Fatal("second channel with the name:", err)
+	}
+	if err := s.SetMembers(ctx, c.ID, []string{"a_1", "a_3"}); err != nil {
+		t.Fatal(err)
+	}
+	got := must[[]Channel](t)(s.Channels(ctx))
+	if len(got) != 1 || got[0].TodoID != "pf1" || !slices.Equal(got[0].Members, []string{"a_1", "a_3"}) {
+		t.Fatalf("channels = %+v", got)
+	}
+}
+
+func TestDeliveries(t *testing.T) {
+	ctx, s := context.Background(), open(t)
+	m := must[*Message](t)(s.AddOwn(ctx, "c_1", "hi"))
+	must[*Message](t)(s.Accept(ctx, m.ID, "m_1", []Recipient{{"a_1", "Ann"}, {"a_2", "Bob"}}))
+	if got := must[[]string](t)(s.Reached(ctx, "c_1")); len(got) != 2 {
+		t.Fatalf("reached = %v", got)
+	}
+	for i, step := range []struct {
+		to     Recipient
+		status Status
+		err    string
+		want   Status
+		reason string
+	}{
+		{Recipient{"a_1", "Ann"}, Read, "", Sent, ""},
+		{Recipient{"a_2", "Bob"}, Delivered, "", Delivered, ""},
+		{Recipient{"a_2", "Bob"}, Read, "", Read, ""},
+		{Recipient{"a_2", "Bob"}, Failed, "stopped", Failed, "Bob: stopped"},
+	} {
+		if _, err := s.Apply(ctx, "d", int64(i+1), Event{AgentdID: "m_1", Status: step.status, Error: step.err, Recipient: step.to}); err != nil {
+			t.Fatal(err)
+		}
+		got := must[*Message](t)(s.Message(ctx, m.ID))
+		if got.Status != step.want || got.Error != step.reason {
+			t.Errorf("after step %d: %s %q, want %s %q", i, got.Status, got.Error, step.want, step.reason)
+		}
+	}
+}
+
+func TestThreads(t *testing.T) {
+	ctx, s := context.Background(), open(t)
+	root := must[*Message](t)(s.AddOwn(ctx, "a_1", "root"))
+	_, changed, err := s.AddReply(ctx, root, "mine")
+	if err != nil || changed.Thread == nil || changed.Thread.Replies != 1 || changed.Thread.Unread {
+		t.Fatalf("after my reply: %+v, %v", changed, err)
+	}
+	reply := &Message{ID: "m_9", Conversation: "a_1", AgentID: "a_1", Text: "theirs", Time: time.Now(), ThreadID: root.ID}
+	got, err := s.Apply(ctx, "d", 1, Event{AgentdID: "m_9", FromAgent: []*Message{reply}})
+	if err != nil || len(got) != 2 || got[0].ID != "m_9" || got[1].ID != root.ID || !got[1].Thread.Unread || got[1].Thread.Replies != 2 {
+		t.Fatalf("after an agent's reply: %+v, %v", got, err)
+	}
+	if u := must[[]UnreadThread](t)(s.UnreadThreads(ctx)); len(u) != 1 || u[0].ID != root.ID || u[0].Conversation != "a_1" {
+		t.Fatalf("unread = %+v", u)
+	}
+	if main := must[[]*Message](t)(s.Messages(ctx, "a_1", 0, 50)); len(main) != 1 || main[0].Thread == nil {
+		t.Fatalf("the conversation shows %+v", main)
+	}
+	replies := must[[]*Message](t)(s.Thread(ctx, root.ID))[1:]
+	if len(replies) != 2 || replies[1].ID != "m_9" {
+		t.Fatalf("replies = %+v", replies)
+	}
+	if m := must[*Message](t)(s.ReadThread(ctx, root.ID, replies[1].Number)); m == nil || m.Thread.Unread {
+		t.Fatalf("after reading: %+v", m)
+	}
+	if m := must[*Message](t)(s.ReadThread(ctx, root.ID, replies[1].Number)); m != nil {
+		t.Fatalf("reading twice changed %+v", m)
+	}
+	if u := must[[]UnreadThread](t)(s.UnreadThreads(ctx)); u == nil || len(u) != 0 {
+		t.Fatalf("unread after reading = %#v", u)
+	}
+	// A reply in a thread we do not have must not be lost.
+	lost := &Message{ID: "m_10", Conversation: "a_1", AgentID: "a_1", Text: "hm", Time: time.Now(), ThreadID: "gone"}
+	if got, err := s.Apply(ctx, "d", 2, Event{AgentdID: "m_10", FromAgent: []*Message{lost}}); err != nil || len(got) != 1 || got[0].ThreadID != "" {
+		t.Fatalf("reply without a root: %+v, %v", got, err)
+	}
+	if m := must[*Message](t)(s.Message(ctx, "nope")); m != nil {
+		t.Fatal(m)
+	}
+}
+
+func TestUpgradeToChannels(t *testing.T) {
+	ctx, path := context.Background(), filepath.Join(t.TempDir(), "lens.db")
+	s := must[*Store](t)(Open(path))
+	m := must[*Message](t)(s.AddOwn(ctx, "a_1", "old"))
+	if _, err := s.db.Exec(undoChannels + `PRAGMA user_version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = must[*Store](t)(Open(path))
+	defer s.Close()
+	got := must[[]*Message](t)(s.Messages(ctx, "a_1", 0, 50))
+	if len(got) != 1 || got[0].ID != m.ID || got[0].Text != "old" || got[0].Thread != nil {
+		t.Fatalf("after the upgrade: %+v", got)
+	}
+	if err := s.AddChannel(ctx, &Channel{Name: "new"}); err != nil {
+		t.Fatal(err)
+	}
+}

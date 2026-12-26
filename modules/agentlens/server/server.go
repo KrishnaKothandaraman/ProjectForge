@@ -8,8 +8,11 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +20,7 @@ import (
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
 	"projectforge/modules/agentlens/store"
+	"projectforge/modules/todos"
 )
 
 // Agent is what the browser needs to know about an agent.
@@ -29,6 +33,17 @@ type Agent struct {
 	StateReason string  `json:"stateReason"`
 	CostUSD     float64 `json:"costUsd"`
 	BudgetUSD   float64 `json:"budgetUsd"`
+	Deleted     bool    `json:"deleted"`
+	Personality string  `json:"personality"`
+	Picture     string  `json:"picture"` // URL
+	// Zero, and left out, while unknown.
+	ContextTokens int64 `json:"contextTokens,omitempty"`
+	ContextWindow int64 `json:"contextWindow,omitempty"`
+	// CompactWindow is the part of ContextWindow that the agent may fill. It
+	// compacts shortly before that.
+	CompactWindow int64 `json:"compactWindow,omitempty"`
+
+	picture *pb.Picture
 }
 
 // Step is one thing an agent did in its latest turn.
@@ -37,13 +52,31 @@ type Step struct {
 	Text string `json:"text"`
 }
 
+// Limit is how much of one usage limit of the account is spent.
+type Limit struct {
+	Name        string     `json:"name"`
+	UsedPercent float64    `json:"usedPercent"`
+	ResetsAt    *time.Time `json:"resetsAt,omitempty"`
+}
+
 // update is pushed to browsers. Only the fields of its type are set.
 type update struct {
-	Type      string            `json:"type"` // state, message, agents or steps
+	Type      string            `json:"type"` // state, message, agents, channels, steps, limits or me
 	Connected bool              `json:"connected"`
 	Agents    []Agent           `json:"agents,omitempty"`
 	Steps     map[string][]Step `json:"steps,omitempty"`
 	Message   *store.Message    `json:"message,omitempty"`
+	// Empty means unknown, nil that this update is not about them.
+	Limits []Limit `json:"limits,omitzero"`
+	Me     *Me     `json:"me,omitempty"`
+	// Chats are the conversations between agents. Only a browser's first
+	// update has them; later ones appear with their first message.
+	Chats []string `json:"chats,omitempty"`
+	// Channels are all channels, also when only one has changed.
+	Channels []Channel `json:"channels,omitzero"`
+	// UnreadThreads are only in a browser's first update. Later changes come
+	// with the message that has the thread.
+	UnreadThreads []store.UnreadThread `json:"unreadThreads,omitzero"`
 }
 
 const (
@@ -58,22 +91,26 @@ type Server struct {
 	store    *store.Store
 	agents   pb.AgentServiceClient
 	static   fs.FS
+	todos    todos.Home
 	outbox   chan struct{} // signals a new pending message
 	retry    time.Duration
 	shutdown context.Context
+	creating sync.Mutex // held while creating a channel
 
 	mu        sync.Mutex
 	clients   map[chan []byte]bool
 	connected bool
 	known     []Agent
 	steps     map[string][]Step
+	limits    []Limit // never nil
 }
 
 // New creates a server. ctx ends open browser streams.
-func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, static fs.FS) *Server {
+func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, static fs.FS, home todos.Home) *Server {
 	return &Server{
-		store: st, agents: agents, static: static, shutdown: ctx, retry: time.Second,
+		store: st, agents: agents, static: static, todos: home, shutdown: ctx, retry: time.Second,
 		outbox: make(chan struct{}, 1), clients: map[chan []byte]bool{}, steps: map[string][]Step{},
+		limits: []Limit{},
 	}
 }
 
@@ -83,6 +120,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.listMessages)
 	mux.HandleFunc("POST /api/conversations/{id}/messages", s.postMessage)
+	mux.HandleFunc("GET /api/attachments/{id}", s.attachment)
+	mux.HandleFunc("GET /api/threads/{id}", s.showThread)
+	mux.HandleFunc("PUT /api/threads/{id}/read", s.readThread)
+	mux.HandleFunc("GET /api/todos", s.listTodos)
+	mux.HandleFunc("POST /api/channels", s.createChannel)
+	mux.HandleFunc("PUT /api/channels/{id}", s.updateChannel)
+	mux.HandleFunc("PATCH /api/agents/{id}", s.patchAgent)
+	mux.HandleFunc("GET /api/agents/{id}/picture", s.picture)
+	mux.HandleFunc("PUT /api/agents/{id}/picture", s.putPicture)
+	mux.HandleFunc("GET /api/me/picture", s.myPicture)
+	mux.HandleFunc("PUT /api/me/picture", s.putMyPicture)
 	mux.HandleFunc("GET /", s.app)
 	return localOnly(http.NewCrossOriginProtection().Handler(mux))
 }
@@ -114,6 +162,37 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	http.FileServerFS(s.static).ServeHTTP(w, r)
 }
 
+// inlineTypes are shown by the browser. Other files are downloaded, because HTML
+// or SVG from an agent could run scripts that act as the user here.
+var inlineTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"}
+
+func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Attachment(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if a == nil {
+		http.NotFound(w, r)
+		return
+	}
+	file, err := os.Open(a.Path)
+	if err != nil {
+		slog.Error("attachment is missing", "id", a.ID, "error", err)
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	header := w.Header()
+	header.Set("Content-Type", a.Type)
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "private, max-age=31536000, immutable")
+	if !slices.Contains(inlineTypes, a.Type) {
+		header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.Name}))
+	}
+	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
 func respond(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -143,29 +222,25 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Text string `json:"text"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*maxText)).Decode(&body); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request")
-		return
-	}
-	if strings.TrimSpace(body.Text) == "" || len(body.Text) > maxText {
-		respondError(w, http.StatusBadRequest, "a message needs between 1 and 100,000 characters")
-		return
-	}
 	id := r.PathValue("id")
-	if !s.isKnown(id) {
-		respondError(w, http.StatusNotFound, "no such agent")
-		return
+	channel, err := s.channelByID(r.Context(), id)
+	if err == nil && channel == nil && !s.isKnown(id) {
+		err = &requestError{http.StatusNotFound, "no such agent or channel"}
 	}
-	m, err := s.store.AddOwn(r.Context(), id, body.Text)
+	var p *post
+	if err == nil {
+		p, err = s.readPost(w, r)
+	}
 	if err != nil {
-		slog.Error("store message", "error", err)
-		respondError(w, http.StatusInternalServerError, "could not store the message")
+		respondPostError(w, err)
 		return
 	}
-	s.publishMessage(m)
+	m, err := s.storePost(r.Context(), id, p)
+	if err != nil {
+		s.store.DiscardFiles(p.files)
+		respondPostError(w, err)
+		return
+	}
 	select {
 	case s.outbox <- struct{}{}:
 	default:
@@ -173,11 +248,35 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusCreated, m)
 }
 
+// storePost checks a message and stores it to be sent.
+func (s *Server) storePost(ctx context.Context, conversation string, p *post) (*store.Message, error) {
+	if strings.TrimSpace(p.Text) == "" {
+		p.Text = ""
+	}
+	if p.Text == "" && len(p.files) == 0 {
+		return nil, &requestError{http.StatusBadRequest, "a message needs text or a file"}
+	}
+	if len(p.Text) > maxText {
+		return nil, &requestError{http.StatusBadRequest, "a message can have at most 100,000 characters"}
+	}
+	var root *store.Message
+	if p.ThreadID != "" {
+		var err error
+		if root, err = s.store.Message(ctx, p.ThreadID); err != nil {
+			return nil, err
+		}
+		if root == nil || root.Conversation != conversation || root.ThreadID != "" {
+			return nil, &requestError{http.StatusBadRequest, "no such thread in this chat"}
+		}
+	}
+	return s.addOwn(ctx, conversation, root, p)
+}
+
 func (s *Server) isKnown(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.known {
-		if a.ID == id {
+		if a.ID == id && !a.Deleted {
 			return true
 		}
 	}
@@ -186,12 +285,18 @@ func (s *Server) isKnown(id string) bool {
 
 // events streams updates to one browser, beginning with the full state.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	control := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
 	queue := make(chan []byte, clientQueue)
+	// Read these under the lock, so that a change is either included or
+	// published to this browser.
 	s.mu.Lock()
-	first, _ := json.Marshal(update{Type: "state", Connected: s.connected, Agents: s.known, Steps: s.steps})
+	chats, err := s.store.AgentChats(r.Context())
+	channels, channelsErr := s.channels(r.Context())
+	threads, threadsErr := s.store.UnreadThreads(r.Context())
+	me, meErr := s.me(r.Context())
+	first, _ := json.Marshal(update{
+		Type: "state", Connected: s.connected, Agents: s.known, Steps: s.steps, Limits: s.limits,
+		Chats: chats, Channels: channels, UnreadThreads: threads, Me: me,
+	})
 	s.clients[queue] = true
 	s.mu.Unlock()
 	defer func() {
@@ -199,6 +304,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		delete(s.clients, queue)
 		s.mu.Unlock()
 	}()
+	if err := errors.Join(err, channelsErr, threadsErr, meErr); err != nil {
+		slog.Error("list chats", "error", err)
+		respondError(w, http.StatusInternalServerError, "could not read chats")
+		return
+	}
+	control := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
 	send := func(format, data string) bool {

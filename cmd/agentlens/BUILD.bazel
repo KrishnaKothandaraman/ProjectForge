@@ -9,6 +9,7 @@ go_library(
         "//modules/agentboard/gen/agentboard/v1:agentboard",
         "//modules/agentlens/server",
         "//modules/agentlens/store",
+        "//modules/todos",
         "@org_golang_google_grpc//:go_default_library",
         "@org_golang_google_grpc//backoff:go_default_library",
         "@org_golang_google_grpc//credentials/insecure:go_default_library",
