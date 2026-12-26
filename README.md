@@ -203,7 +203,9 @@ bazel run //cmd/northstar              # your data
 bazel run //cmd/northstar -- --sample  # invented data, in ~/.agents/northstar-sample
 ```
 
-It listens on 127.0.0.1:7720 only (`--port` names another port). Then start the web app.
+It listens on 127.0.0.1:7720 only (`--port` names another port) and refuses requests that
+other websites make through your browser. There is no login, so do not expose it to a
+network. Then start the web app.
 
 ### Data
 
@@ -223,7 +225,7 @@ mkdir -p -m 700 ~/.agents/northstar
 The exact fields are in `modules/northstar/backend/models/models.py`; unknown fields are
 refused. The files in `~/.agents/northstar-sample` are a complete example. NorthStar
 changes the files when you edit something in the web app, so keep a backup. It also
-saves the order of categories and holdings there.
+saves the order of categories and holdings there. Only you can read the files it writes.
 
 NorthStar asks api.frankfurter.dev for exchange rates, and `sync_mfapi_holdings` asks
 api.mfapi.in for fund prices. They receive currencies, fund codes and dates, but no

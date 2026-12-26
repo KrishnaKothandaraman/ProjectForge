@@ -62,11 +62,19 @@ class MfapiSyncTest(unittest.TestCase):
                            "isin": "TEST123", "units": "2.5", "initialValueInr": "24.00"}],
             }), encoding="utf-8")
             financial_path.write_text(json.dumps({
-                "holdings": [{"id": 6, "label": "Old aggregate"}],
+                "meta": {"currency": "GBP"},
+                "knobs": [{"profileId": 2, "currency": "INR", "scenarios": [],
+                           "fire": {"target": 0, "multiple": 25, "annualSpending": 0, "inflationPercent": 0,
+                                    "monthlySpendingBaseline": 0, "liabilities": 0},
+                           "cashflow": {"postTaxAnnualIncome": 0, "investmentRate": 0}}],
+                "assetTypes": [{"id": "equity", "label": "Equity"}],
+                "profiles": [{"id": 2, "label": "Family", "status": "Active"}],
+                "holdings": [{"id": 6, "label": "Old aggregate", "profileId": 2, "assetTypeId": "equity",
+                              "accountHolder": "Family", "accessibleNow": True}],
                 "holdingMarks": [
-                    {"id": "old", "holdingId": 6, "date": "2026-03-02", "amount": 100},
-                    {"id": "manual", "holdingId": 12, "date": "2026-03-01", "amount": 20},
-                    {"id": "manual-overlap", "holdingId": 12, "date": "2026-03-02", "amount": 99},
+                    {"id": "old", "holdingId": 6, "date": "2026-03-02", "amount": 100, "currency": "INR"},
+                    {"id": "manual", "holdingId": 12, "date": "2026-03-01", "amount": 20, "currency": "INR"},
+                    {"id": "manual-overlap", "holdingId": 12, "date": "2026-03-02", "amount": 99, "currency": "INR"},
                 ],
             }), encoding="utf-8")
             response = {
@@ -79,7 +87,14 @@ class MfapiSyncTest(unittest.TestCase):
                 self.assertEqual(sync(config_path, financial_path, "2026-03-03"), (1, 1))
                 self.assertEqual(sync(config_path, financial_path, "2026-03-03"), (1, 1))
 
-            stored = json.loads(financial_path.read_text(encoding="utf-8"))
+            before = financial_path.read_text(encoding="utf-8")
+            wrong = {**response, "data": [{"date": "03-03-2026", "nav": "-12.345"}]}
+            with patch("backend.archive.sync_mfapi_holdings.fetch_history", return_value=wrong):
+                with self.assertRaisesRegex(SystemExit, "Nothing was changed"):
+                    sync(config_path, financial_path, "2026-03-03")
+            self.assertEqual(financial_path.read_text(encoding="utf-8"), before)
+
+            stored = json.loads(before)
             self.assertEqual([holding["id"] for holding in stored["holdings"]], [12])
             self.assertEqual(stored["holdings"][0]["costBasis"], 24.0)
             self.assertEqual(len(stored["holdingMarks"]), 3)

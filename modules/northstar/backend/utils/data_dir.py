@@ -9,5 +9,9 @@ def data_dir() -> Path:
     configured = os.environ.get("NORTHSTAR_DATA_DIR")
     if not configured:
         return Path.home() / ".agents" / "northstar"
-    # Bazel runs programs elsewhere; a relative path means the caller's directory.
-    return Path(os.environ.get("BUILD_WORKING_DIRECTORY", "."), Path(configured).expanduser())
+    return caller_path(configured)
+
+
+def caller_path(path: str | Path) -> Path:
+    """Resolve a path from the caller's directory, because Bazel runs programs elsewhere."""
+    return Path(os.environ.get("BUILD_WORKING_DIRECTORY", "."), Path(path).expanduser())

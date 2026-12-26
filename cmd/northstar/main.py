@@ -25,6 +25,8 @@ def main() -> None:
     if missing:
         raise SystemExit(f"{data_dir()} has no {' and no '.join(missing)}. Set NORTHSTAR_DATA_DIR, or try it with --sample.")
     print(f"Data: {data_dir()}", flush=True)
+    if data_dir().stat().st_mode & 0o077:
+        print(f"Other users of this machine can open this folder. To stop that: chmod 700 {data_dir()}", flush=True)
     create_app().run(host="127.0.0.1", port=args.port)
 
 

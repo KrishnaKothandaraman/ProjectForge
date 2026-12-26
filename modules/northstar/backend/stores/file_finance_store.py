@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from calendar import monthrange
 from datetime import date
+from functools import wraps
 from pathlib import Path
 from typing import TypeVar
 from uuid import uuid4
+
+from pydantic import ValidationError
 
 from backend.models import (
     CashflowCategory,
@@ -38,14 +41,31 @@ from backend.models import (
     RecurringSavingsInput,
     RecurringSavingsResult,
 )
+from backend.utils.data_files import describe, locked, write_private
 
 
 EXPENSE_COLOURS = ["#5de0b2", "#ffc069", "#8cb7ff", "#d5a7ff", "#7b93aa", "#ff9b8f"]
 Document = TypeVar("Document", bound=NorthStarModel)
 
 
+class DataFileError(RuntimeError):
+    """Raised when a data file cannot be used."""
+
+
+def _one_at_a_time(change):
+    """Hold the lock from reading the files until the change is written."""
+
+    @wraps(change)
+    def locked_change(self, *args, **kwargs):
+        with locked(self._data_dir):
+            return change(self, *args, **kwargs)
+
+    return locked_change
+
+
 class FileFinanceStore:
     def __init__(self, data_dir: Path) -> None:
+        self._data_dir = data_dir
         self._financial_path = data_dir / "financialData.json"
         self._cashflow_path = data_dir / "cashflowData.json"
         self._category_order_path = data_dir / "profileCategoryOrder.json"
@@ -53,14 +73,19 @@ class FileFinanceStore:
 
     @staticmethod
     def _read_json(path: Path, document_type: type[Document]) -> Document:
-        with path.open(encoding="utf-8") as source:
-            return document_type.model_validate(json.load(source))
+        try:
+            return document_type.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        except ValidationError as error:
+            problem = describe(error)
+        except ValueError as error:
+            problem = str(error)
+        raise DataFileError(f"{path.name} is not valid: {problem}")
 
     @staticmethod
     def _write_json(path: Path, payload: NorthStarModel) -> None:
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(payload.model_dump_json(indent=2) + "\n", encoding="utf-8")
-        temporary.replace(path)
+        text = payload.model_dump_json(indent=2)
+        type(payload).model_validate_json(text)  # Never save what cannot be read back.
+        write_private(path, text + "\n")
 
     @staticmethod
     def _category_id(kind: str, label: str) -> str:
@@ -72,6 +97,7 @@ class FileFinanceStore:
     def get_financial_data(self) -> FinancialData:
         return self._read_json(self._financial_path, FinancialData)
 
+    @_one_at_a_time
     def update_planning_knobs(self, profile_id: int, knobs: PlanningKnobsInput) -> Knobs:
         financial = self.get_financial_data()
         profile_knobs = next((existing for existing in financial.knobs if existing.profileId == profile_id), None)
@@ -97,6 +123,7 @@ class FileFinanceStore:
             if mark.amount < 0:
                 raise ValueError("The adjustment would make a holding mark negative")
 
+    @_one_at_a_time
     def upsert_cashflow_mark(self, profile_id: int, month: str, holding_id: int, mark_date: date, delta_amount: float, currency: CurrencyCode) -> HoldingMark:
         financial = self.get_financial_data()
         if profile_id not in {profile.id for profile in financial.profiles}:
@@ -127,6 +154,7 @@ class FileFinanceStore:
         self._write_json(self._financial_path, financial)
         return generated_mark
 
+    @_one_at_a_time
     def delete_cashflow_mark(self, profile_id: int, month: str) -> None:
         financial = self.get_financial_data()
         mark = next((row for row in financial.holdingMarks if row.cashflowProfileId == profile_id and row.cashflowMonth == month), None)
@@ -172,6 +200,7 @@ class FileFinanceStore:
             category for category in expenses if category.id not in saved_id_set
         ]
 
+    @_one_at_a_time
     def replace_expense_category_order(self, profile_id: int, category_ids: list[str]) -> list[CashflowCategory]:
         """Atomically replace one profile's explicit expense-category ranks."""
         self._require_profile(profile_id)
@@ -217,6 +246,7 @@ class FileFinanceStore:
             holding for holding in holdings if holding.id not in saved_id_set
         ]
 
+    @_one_at_a_time
     def replace_holding_order(self, profile_id: int, holding_ids: list[int]) -> list[Holding]:
         """Atomically replace one profile's explicit visible-holding ranks."""
         self._require_profile(profile_id)
@@ -246,6 +276,8 @@ class FileFinanceStore:
         recurring_investment_id: str | None = None,
         scheduled_for: date | None = None,
     ) -> CashflowEntry:
+        if entry.profileId not in {profile.id for profile in financial.profiles}:
+            raise ValueError("Profile does not exist")
         categories = {category.id: category for category in cashflow.cashflowCategories}
         if entry.kind is CashflowKind.SAVINGS:
             category_id = "savings-savings"
@@ -285,6 +317,7 @@ class FileFinanceStore:
     def create_cashflow_entry(self, entry: CashflowEntryInput) -> CashflowEntry:
         return self.create_cashflow_entries([entry])[0]
 
+    @_one_at_a_time
     def create_cashflow_entries(self, entries: list[CashflowEntryInput]) -> list[CashflowEntry]:
         if not entries:
             raise ValueError("At least one cash-flow entry is required")
@@ -295,6 +328,7 @@ class FileFinanceStore:
         self._write_json(self._cashflow_path, cashflow)
         return saved
 
+    @_one_at_a_time
     def update_cashflow_entry(self, entry_id: str, entry: CashflowEntryInput) -> CashflowEntry:
         cashflow = self.get_cashflow_data()
         financial = self.get_financial_data()
@@ -314,6 +348,7 @@ class FileFinanceStore:
         self._write_json(self._cashflow_path, cashflow)
         return saved
 
+    @_one_at_a_time
     def delete_cashflow_entry(self, entry_id: str) -> None:
         cashflow = self.get_cashflow_data()
         remaining_entries = [entry for entry in cashflow.cashflowEntries if entry.id != entry_id]
@@ -346,6 +381,7 @@ class FileFinanceStore:
             raise ValueError("Date falls outside the recurring investment schedule")
         return investment
 
+    @_one_at_a_time
     def create_recurring_savings(self, recurring: RecurringSavingsInput) -> RecurringSavingsResult:
         """Atomically create a plan, its first completed occurrence, and saving."""
         cashflow = self.get_cashflow_data()
@@ -399,6 +435,7 @@ class FileFinanceStore:
         self._write_json(self._cashflow_path, cashflow)
         return RecurringSavingsResult(investment=investment, occurrence=occurrence, entry=entry)
 
+    @_one_at_a_time
     def complete_recurring_investment(
         self,
         investment_id: str,
@@ -435,6 +472,7 @@ class FileFinanceStore:
         self._write_json(self._cashflow_path, cashflow)
         return occurrence
 
+    @_one_at_a_time
     def skip_recurring_investment(
         self,
         investment_id: str,
@@ -459,6 +497,7 @@ class FileFinanceStore:
         self._write_json(self._cashflow_path, cashflow)
         return occurrence
 
+    @_one_at_a_time
     def create_holding_mark(self, mark: HoldingMarkInput) -> HoldingMark:
         financial = self.get_financial_data()
         if not any(holding.id == mark.holdingId for holding in financial.holdings):
@@ -469,6 +508,7 @@ class FileFinanceStore:
         self._write_json(self._financial_path, financial)
         return saved
 
+    @_one_at_a_time
     def update_holding(self, holding_id: int, holding: HoldingUpdateInput) -> Holding:
         financial = self.get_financial_data()
         index = next((index for index, existing in enumerate(financial.holdings) if existing.id == holding_id), None)
@@ -482,6 +522,7 @@ class FileFinanceStore:
         self._write_json(self._financial_path, financial)
         return saved
 
+    @_one_at_a_time
     def update_holding_mark(self, mark_id: str, mark: HoldingMarkInput) -> HoldingMark:
         financial = self.get_financial_data()
         index = next((index for index, existing in enumerate(financial.holdingMarks) if existing.id == mark_id), None)
@@ -493,6 +534,7 @@ class FileFinanceStore:
         self._write_json(self._financial_path, financial)
         return saved
 
+    @_one_at_a_time
     def replace_holding_marks(self, holding_id: int, marks: HoldingMarksReplaceInput) -> list[HoldingMark]:
         """Atomically replace every mark for one holding from a staged editor."""
         financial = self.get_financial_data()
@@ -521,6 +563,7 @@ class FileFinanceStore:
         self._write_json(self._financial_path, financial)
         return saved
 
+    @_one_at_a_time
     def delete_holding_mark(self, mark_id: str) -> None:
         financial = self.get_financial_data()
         remaining = [mark for mark in financial.holdingMarks if mark.id != mark_id]

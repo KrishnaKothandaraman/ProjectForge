@@ -61,5 +61,7 @@ class FrankfurterExchangeRateProvider:
             missing_codes = ", ".join(sorted(code.value for code in missing))
             raise ExchangeRateError(f"Exchange-rate response omitted: {missing_codes}")
         result = ExchangeRates(base=base, date=max(row.date for row in rows), rates=rates)
+        if len(self._cache) >= 1000:
+            self._cache.clear()
         self._cache[cache_key] = (monotonic(), result)
         return result

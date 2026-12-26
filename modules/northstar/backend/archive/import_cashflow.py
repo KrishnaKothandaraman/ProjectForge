@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import os
 import re
 import sys
 from datetime import date, datetime
@@ -16,7 +15,8 @@ from openpyxl import load_workbook
 from openpyxl.utils.datetime import from_excel
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from backend.utils.data_dir import data_dir
+from backend.utils.data_dir import caller_path, data_dir
+from backend.utils.data_files import locked, write_private
 
 CashflowKind = Literal["income", "expense", "savings"]
 EXPECTED_HEADERS = ["Date", "Amount", "Description", "Category", "Date", "Amount", "Description", "Category"]
@@ -135,13 +135,6 @@ def parse_amount(value: Any) -> float:
     return evaluate(ast.parse(value[1:], mode="eval").body)
 
 
-def resolve_path(path: Path, *, must_exist: bool) -> Path:
-    candidate = path if path.is_absolute() or path.exists() else Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", ".")) / path
-    if must_exist and not candidate.exists():
-        raise FileNotFoundError(f"Path not found: {path}")
-    return candidate
-
-
 def is_transaction_sheet(sheet: Any) -> bool:
     return [sheet.cell(4, column).value for column in (2, 3, 4, 5, 7, 8, 9, 10)] == EXPECTED_HEADERS
 
@@ -218,13 +211,6 @@ def build_store(existing: CashflowStore, transactions: list[ParsedTransaction]) 
     )
 
 
-def save_store(path: Path, store: CashflowStore) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(store.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True, help="Directory containing .xlsx exports (searched recursively)")
@@ -233,10 +219,7 @@ def main() -> int:
     parser.add_argument("--append", action="store_true", help="Preserve entries already in the output store; default rebuilds it")
     args = parser.parse_args()
 
-    try:
-        workbook_dir = resolve_path(args.data_dir, must_exist=True)
-    except FileNotFoundError as error:
-        raise SystemExit(str(error)) from error
+    workbook_dir = caller_path(args.data_dir)
     if not workbook_dir.is_dir():
         raise SystemExit(f"--data-dir must be a directory: {workbook_dir}")
     workbooks = sorted(path for path in workbook_dir.rglob("*.xlsx") if not path.name.startswith("~$"))
@@ -252,10 +235,12 @@ def main() -> int:
     if not matched_sheets:
         raise SystemExit("No worksheets matched the expected Transactions layout")
 
-    output_path = resolve_path(args.data_file, must_exist=False)
-    existing = CashflowStore.model_validate_json(output_path.read_text(encoding="utf-8")) if args.append and output_path.exists() else CashflowStore()
-    store = build_store(existing, transactions)
-    save_store(output_path, store)
+    output_path = caller_path(args.data_file)
+    output_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with locked(output_path.parent):
+        existing = CashflowStore.model_validate_json(output_path.read_text(encoding="utf-8")) if args.append and output_path.exists() else CashflowStore()
+        store = build_store(existing, transactions)
+        write_private(output_path, store.model_dump_json(indent=2) + "\n")
     print(f"Imported {len(transactions)} rows from {len(matched_sheets)} sheet(s) in {len(workbooks)} workbook(s).")
     print(f"Saved {len(store.cashflowEntries)} entries and {len(store.cashflowCategories)} categories to {output_path}")
     return 0

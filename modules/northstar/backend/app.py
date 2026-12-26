@@ -1,9 +1,10 @@
-"""Read-only Flask API for the local North Star dashboard."""
+"""Flask API that reads and changes the local North Star data."""
 
 from __future__ import annotations
 
 import re
 from datetime import date
+from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, request
 from pydantic import ValidationError
@@ -11,18 +12,32 @@ from pydantic import ValidationError
 from backend.models import CashflowEntryInput, CashflowImportResult, CashflowKind, CashflowMarkInput, CurrencyCode, ExpenseCategoryOrderInput, HoldingMarkInput, HoldingMarksReplaceInput, HoldingOrderInput, HoldingUpdateInput, PlanningKnobsInput, RecurringInvestmentCompletionInput, RecurringInvestmentSkipInput, RecurringSavingsInput
 from backend.utils.exchange_rates import ExchangeRateError, ExchangeRateProvider, FrankfurterExchangeRateProvider
 from backend.utils.data_dir import data_dir
+from backend.utils.data_files import describe
 from backend.utils.bulk_cashflow import parse_bulk_cashflow_entries
-from backend.stores.file_finance_store import FileFinanceStore
+from backend.stores.file_finance_store import DataFileError, FileFinanceStore
 from backend.stores.finance_store import FinanceStore
 
 
 def create_app(store: FinanceStore | None = None, rate_provider: ExchangeRateProvider | None = None) -> Flask:
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
     finance_store = store or FileFinanceStore(data_dir())
     exchange_rates = rate_provider or FrankfurterExchangeRateProvider()
 
+    @app.before_request
+    def only_from_this_machine():
+        """Refuse other websites, which can reach a local server through the browser."""
+        if urlsplit(f"//{request.host}").hostname not in ("127.0.0.1", "localhost"):
+            return jsonify({"error": "Unknown host"}), 403
+        if request.headers.get("Origin") not in (None, f"http://{request.host}"):
+            return jsonify({"error": "Requests from other websites are refused"}), 403
+
+    @app.errorhandler(DataFileError)
+    def data_file_error(error: DataFileError):
+        return jsonify({"error": str(error)}), 500
+
     def write_error(error: Exception):
-        return jsonify({"error": str(error)}), 400
+        return jsonify({"error": describe(error) if isinstance(error, ValidationError) else str(error)}), 400
 
     def document_response(document):
         return jsonify(document.model_dump(mode="json"))

@@ -22,7 +22,11 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid5, NAMESPACE_URL
 
-from backend.utils.data_dir import data_dir
+from pydantic import ValidationError
+
+from backend.models import FinancialData
+from backend.utils.data_dir import caller_path, data_dir
+from backend.utils.data_files import describe, locked, write_private
 
 
 SOURCE_PREFIX = "MFAPI scheme "
@@ -99,12 +103,18 @@ def build_marks(config: dict, end_date: str) -> list[dict]:
 
 def sync(config_path: Path, financial_path: Path, end_date: str) -> tuple[int, int]:
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    financial = json.loads(financial_path.read_text(encoding="utf-8"))
     holding_ids = [fund["holdingId"] for fund in config["funds"]]
     codes = [fund["schemeCode"] for fund in config["funds"]]
     if len(holding_ids) != len(set(holding_ids)) or len(codes) != len(set(codes)):
         raise ValueError("Fund holding IDs and scheme codes must be unique")
     fresh_marks = build_marks(config, end_date)
+    with locked(financial_path.parent):
+        return len(config["funds"]), merge(config, financial_path, holding_ids, fresh_marks)
+
+
+def merge(config: dict, financial_path: Path, holding_ids: list[int], fresh_marks: list[dict]) -> int:
+    """Save the funds and their marks, and return how many marks were added."""
+    financial = json.loads(financial_path.read_text(encoding="utf-8"))
     retired = set(config.get("retireHoldingIds", []))
     existing_holdings = {holding["id"]: holding for holding in financial["holdings"]}
     for fund in config["funds"]:
@@ -143,10 +153,12 @@ def sync(config_path: Path, financial_path: Path, end_date: str) -> tuple[int, i
         mark for mark in fresh_marks if (mark["holdingId"], mark["date"]) not in manual_dates
     ]
     financial["holdingMarks"] = kept_marks + generated_marks
-    temporary = financial_path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(financial, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(financial_path)
-    return len(config["funds"]), len(generated_marks)
+    try:
+        FinancialData.model_validate(financial)
+    except ValidationError as error:
+        raise SystemExit(f"Nothing was changed, because the result would not be valid: {describe(error)}") from None
+    write_private(financial_path, json.dumps(financial, indent=2) + "\n")
+    return len(generated_marks)
 
 
 def main() -> None:
@@ -155,7 +167,7 @@ def main() -> None:
     parser.add_argument("--financial-data", type=Path, default=data_dir() / "financialData.json")
     parser.add_argument("--through", default=date.today().isoformat())
     args = parser.parse_args()
-    count, marks = sync(args.config, args.financial_data, args.through)
+    count, marks = sync(caller_path(args.config), caller_path(args.financial_data), args.through)
     print(f"Synced {count} funds and {marks} NAV marks through {args.through}.")
 
 

@@ -32,6 +32,7 @@ py_library(
     deps = [":backend"],
 ) for name in [
     "test_backend_api",
+    "test_safety",
     "test_sample",
 ]]
 

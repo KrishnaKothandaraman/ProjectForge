@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from backend.models import CashflowData, FinancialData
+from backend.utils.data_files import write_private
 
 MONTHS = 12
 CATEGORIES = [
@@ -99,8 +100,8 @@ def cashflow_data(today: date) -> CashflowData:
 
 def write_sample(directory: Path, today: date) -> None:
     """Write the sample files that are not there yet."""
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     for name, document in (("financialData.json", financial_data(today)), ("cashflowData.json", cashflow_data(today))):
         path = directory / name
         if not path.exists():
-            path.write_text(document.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            write_private(path, document.model_dump_json(indent=2) + "\n")

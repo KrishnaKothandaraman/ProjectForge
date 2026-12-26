@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import calendar
-import os
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -13,6 +12,8 @@ from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.utils.datetime import from_excel
+
+from backend.utils.data_dir import caller_path
 
 
 MONTHS = {name.lower(): number for number, name in enumerate(calendar.month_name) if name}
@@ -52,12 +53,6 @@ def allowed_months(year: int, month: int) -> set[tuple[int, int]]:
     return {(previous_year, previous_month), (year, month)}
 
 
-def resolve_data_dir(path: Path) -> Path:
-    if path.exists():
-        return path
-    return Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", ".")) / path
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", required=True, type=Path)
@@ -65,7 +60,7 @@ def main() -> int:
     parser.add_argument("--find-description", help="Show transaction rows whose description contains this text")
     args = parser.parse_args()
 
-    data_dir = resolve_data_dir(args.data_dir)
+    data_dir = caller_path(args.data_dir)
     if not data_dir.is_dir():
         raise SystemExit(f"--data-dir must be a directory: {data_dir}")
 

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class NorthStarModel(BaseModel):
     """Base model that preserves the existing camelCase JSON document format."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class CashflowKind(StrEnum):
@@ -231,7 +231,7 @@ class ProfileCategoryOrderData(NorthStarModel):
 class ExpenseCategoryOrderInput(NorthStarModel):
     """Complete visible expense-category ordering submitted by one profile."""
 
-    categoryIds: list[str]
+    categoryIds: list[str] = Field(max_length=1000)
 
     @model_validator(mode="after")
     def validate_unique_category_ids(self) -> "ExpenseCategoryOrderInput":
@@ -267,7 +267,7 @@ class ProfileHoldingOrderData(NorthStarModel):
 class HoldingOrderInput(NorthStarModel):
     """Complete visible holding ordering submitted by one profile."""
 
-    holdingIds: list[int]
+    holdingIds: list[int] = Field(max_length=1000)
 
     @model_validator(mode="after")
     def validate_unique_holding_ids(self) -> "HoldingOrderInput":
@@ -508,11 +508,11 @@ class ExchangeRates(NorthStarModel):
 class HoldingUpdateInput(NorthStarModel):
     """Editable fields for an existing holding."""
 
-    label: str = Field(min_length=1)
+    label: str = Field(min_length=1, max_length=200)
     profileId: int = Field(gt=0)
     beneficiaryProfileId: int | None = Field(default=None, gt=0)
     assetTypeId: str = Field(min_length=1)
-    accountHolder: str = Field(min_length=1)
+    accountHolder: str = Field(min_length=1, max_length=200)
     accessibleNow: bool
     isPension: bool = False
     costBasis: float | None = Field(default=None, ge=0)
