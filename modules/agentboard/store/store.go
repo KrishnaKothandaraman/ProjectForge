@@ -67,6 +67,26 @@ CREATE TABLE IF NOT EXISTS account_limits (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS schedules (
+	number INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	agent_id TEXT NOT NULL REFERENCES agents (id),
+	next INTEGER,
+	next_set INTEGER NOT NULL,
+	data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runs (
+	number INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	schedule_id TEXT NOT NULL REFERENCES schedules (id) ON DELETE CASCADE,
+	agent_id TEXT NOT NULL REFERENCES agents (id),
+	message_id TEXT UNIQUE,
+	due INTEGER,
+	state INTEGER NOT NULL,
+	data TEXT NOT NULL,
+	UNIQUE (schedule_id, due)
+);
+CREATE INDEX IF NOT EXISTS runs_agent ON runs (agent_id, state);
 `
 
 type querier interface {

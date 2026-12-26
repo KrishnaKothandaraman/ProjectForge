@@ -86,8 +86,8 @@ func sender(caller *pb.Agent, client string) *pb.Participant {
 	if caller != nil {
 		return &pb.Participant{Kind: &pb.Participant_AgentId{AgentId: caller.Id}}
 	}
-	// The daemon's own notices must stay recognizable.
-	if client == "" || client == systemClient {
+	// The daemon's own messages must stay recognizable.
+	if client == "" || client == systemClient || client == scheduleClient {
 		client = "operator"
 	}
 	return &pb.Participant{Kind: &pb.Participant_Client{Client: client}}
@@ -282,6 +282,9 @@ func (d *Daemon) DeleteAgent(ctx context.Context, req *pb.DeleteAgentRequest) (*
 	err = d.write(ctx, func(tx *txn) error {
 		for _, a := range agents {
 			if err := tx.moveDeliveries(a.Id, pb.DeliveryState_DELIVERY_STATE_QUEUED, pb.DeliveryState_DELIVERY_STATE_FAILED, "agent was deleted"); err != nil {
+				return err
+			}
+			if err := tx.deleteSchedules(a.Id); err != nil {
 				return err
 			}
 			a.DeleteTime = timestamppb.Now()

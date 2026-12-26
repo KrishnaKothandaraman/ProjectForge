@@ -42,6 +42,7 @@ const (
 type Daemon struct {
 	pb.UnimplementedAgentServiceServer
 	pb.UnimplementedSessionServiceServer
+	pb.UnimplementedScheduleServiceServer
 
 	cfg       Config
 	socket    string
@@ -57,6 +58,8 @@ type Daemon struct {
 	crashes  map[string]int      // in a row, by agent ID
 	limits   *pb.AccountLimits   // as last reported by any process
 	closing  bool
+	ticked   time.Time     // when runDue last ran
+	awake    time.Time     // when agentd started or the machine woke up
 	changed  chan struct{} // closed and replaced after every commit
 	stop     chan struct{} // closed by Close
 	tasks    sync.WaitGroup
@@ -71,6 +74,7 @@ type process struct {
 	idleSince time.Time
 	stale     bool    // Its instructions or limits are outdated.
 	costLimit float64 // The agent's when it started.
+	said      string  // The last text of its turn.
 	news      string  // Goes with its next message, which saves a turn.
 }
 
@@ -96,6 +100,7 @@ func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, h
 	}
 	d.pump()
 	d.tasks.Go(d.unloadIdle)
+	d.tasks.Go(d.runSchedules)
 	return d, nil
 }
 
@@ -139,6 +144,9 @@ func (d *Daemon) recover(ctx context.Context) error {
 					return err
 				}
 			}
+			if err := tx.interruptRuns(agent.Id, "agentd restarted"); err != nil {
+				return err
+			}
 			if err := tx.requeue(agent.Id); err != nil {
 				return err
 			}
@@ -181,6 +189,7 @@ func (d *Daemon) must(err error) {
 type txn struct {
 	*store.Queries
 	ctx context.Context
+	now func() time.Time // The clock for scheduled tasks.
 }
 
 // write commits fn's changes together with their events and wakes watchers.
@@ -188,7 +197,7 @@ type txn struct {
 func (d *Daemon) write(ctx context.Context, fn func(*txn) error) error {
 	// A caller hanging up must not undo half of what it asked for.
 	ctx = context.WithoutCancel(ctx)
-	if err := d.store.Tx(ctx, func(q *store.Queries) error { return fn(&txn{q, ctx}) }); err != nil {
+	if err := d.store.Tx(ctx, func(q *store.Queries) error { return fn(&txn{q, ctx, d.cfg.Clock}) }); err != nil {
 		return err
 	}
 	close(d.changed)
@@ -224,7 +233,10 @@ func (tx *txn) setDelivery(messageID, agentID string, state pb.DeliveryState, me
 	if err := tx.SetDelivery(tx.ctx, messageID, delivery); err != nil {
 		return err
 	}
-	return tx.emit(&pb.Event{Kind: &pb.Event_DeliveryChanged{DeliveryChanged: &pb.DeliveryChanged{MessageId: messageID, Delivery: delivery}}})
+	if err := tx.emit(&pb.Event{Kind: &pb.Event_DeliveryChanged{DeliveryChanged: &pb.DeliveryChanged{MessageId: messageID, Delivery: delivery}}}); err != nil {
+		return err
+	}
+	return tx.runDelivered(messageID, agentID, state, message)
 }
 
 func (tx *txn) moveDeliveries(agentID string, from, to pb.DeliveryState, message string) error {
@@ -261,7 +273,10 @@ func (tx *txn) addMessage(m *pb.Message, recipients []string, idempotencyKey str
 	if err := tx.AddMessage(tx.ctx, m, store.IdempotencyKey(m.Sender, idempotencyKey)); err != nil {
 		return err
 	}
-	return tx.emit(&pb.Event{Kind: &pb.Event_MessageCreated{MessageCreated: m}})
+	if err := tx.emit(&pb.Event{Kind: &pb.Event_MessageCreated{MessageCreated: m}}); err != nil {
+		return err
+	}
+	return tx.runAnswered(m)
 }
 
 // notifyParent tells a parent about trouble it would otherwise wait on forever.
@@ -523,7 +538,7 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 		case harness.MessageRead:
 			return tx.setDelivery(e.ID, p.agentID, pb.DeliveryState_DELIVERY_STATE_READ, "")
 		case harness.TurnStarted:
-			p.turnID = newID("t")
+			p.turnID, p.said = newID("t"), ""
 			update.TurnId = p.turnID
 			update.Kind = &pb.SessionUpdate_TurnStarted{TurnStarted: &pb.TurnStarted{}}
 			// A harness may start a turn by itself, such as when a background
@@ -539,6 +554,7 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 				}
 			}
 		case harness.Text:
+			p.said = e.Text
 			update.Kind = &pb.SessionUpdate_AgentMessageChunk{AgentMessageChunk: &pb.TextChunk{Text: e.Text}}
 		case harness.Thought:
 			update.Kind = &pb.SessionUpdate_AgentThoughtChunk{AgentThoughtChunk: &pb.TextChunk{Text: e.Text}}
@@ -694,13 +710,16 @@ func (d *Daemon) turnEnded(tx *txn, p *process, e harness.TurnEnded) (budgetStat
 	if err := tx.saveAgent(agent); err != nil {
 		return budgetLeft, err
 	}
-	switch limit := costLimit(agent); {
-	case agent.Usage.CostUsd >= limit:
-		return budgetSpent, nil
-	case e.BudgetSpent && limit > p.costLimit:
+	limit := costLimit(agent)
+	raised := e.BudgetSpent && agent.Usage.CostUsd < limit && limit > p.costLimit
+	if err := tx.endRuns(p, e, raised); err != nil {
+		return budgetLeft, err
+	}
+	switch {
+	case raised:
 		return budgetRaised, nil
-	case e.BudgetSpent:
-		return budgetSpent, nil // Only rounding is left.
+	case agent.Usage.CostUsd >= limit, e.BudgetSpent: // The latter if only rounding is left.
+		return budgetSpent, nil
 	}
 	if e.Reason == pb.StopReason_STOP_REASON_ERROR {
 		return budgetLeft, tx.notifyParent(agent, "had a turn fail: "+e.Error)
@@ -717,6 +736,9 @@ func (d *Daemon) crashed(ctx context.Context, agent *pb.Agent, cause error, coun
 	err := d.write(ctx, func(tx *txn) error {
 		if p := d.live[agent.Id]; p != nil {
 			delete(d.live, agent.Id)
+			if err := tx.interruptRuns(agent.Id, cause.Error()); err != nil {
+				return err
+			}
 			if p.turnID != "" {
 				if err := tx.endTurn(agent, p.turnID, pb.StopReason_STOP_REASON_ERROR, cause.Error()); err != nil {
 					return err
@@ -753,6 +775,9 @@ func (d *Daemon) crashed(ctx context.Context, agent *pb.Agent, cause error, coun
 func (d *Daemon) detach(tx *txn, agent *pb.Agent, p *process, state pb.AgentState, stateReason string, stopReason pb.StopReason, message string) error {
 	if p != nil {
 		delete(d.live, agent.Id)
+		if err := tx.interruptRuns(agent.Id, cmp.Or(message, "the turn was cancelled")); err != nil {
+			return err
+		}
 		if p.turnID != "" {
 			if err := tx.endTurn(agent, p.turnID, stopReason, message); err != nil {
 				return err
@@ -764,6 +789,11 @@ func (d *Daemon) detach(tx *txn, agent *pb.Agent, p *process, state pb.AgentStat
 	agent.State, agent.StateReason = state, stateReason
 	if err := tx.requeue(agent.Id); err != nil {
 		return err
+	}
+	if state == pb.AgentState_AGENT_STATE_STOPPED {
+		if err := tx.dropRuns(agent.Id, stateReason); err != nil {
+			return err
+		}
 	}
 	return tx.saveAgent(agent)
 }

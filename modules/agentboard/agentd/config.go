@@ -30,6 +30,10 @@ type Config struct {
 	AutoCompactTokens int64                    `json:"auto_compact_tokens"`
 	IdleTimeout       Duration                 `json:"idle_timeout"`
 	Harnesses         map[string]HarnessConfig `json:"harnesses"`
+	// For tests: the clock that decides when scheduled tasks are due, and how often
+	// to look at it.
+	Clock     func() time.Time `json:"-"`
+	ClockTick time.Duration    `json:"-"`
 }
 
 type HarnessConfig struct {
@@ -68,6 +72,8 @@ func DefaultConfig() Config {
 		AutoCompactTokens: 200_000,
 		IdleTimeout:       Duration(10 * time.Minute),
 		Harnesses:         map[string]HarnessConfig{"claude": {Type: "claude"}},
+		Clock:             time.Now,
+		ClockTick:         time.Second,
 	}
 }
 

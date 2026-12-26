@@ -4,6 +4,7 @@ go_library(
     name = "store",
     srcs = [
         "limits.go",
+        "schedules.go",
         "store.go",
     ],
     importpath = "projectforge/modules/agentboard/store",

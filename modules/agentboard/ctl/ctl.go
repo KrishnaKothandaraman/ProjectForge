@@ -47,6 +47,19 @@ Usage:
   agentctl picture [--agent AGENT] NAME|--file PATH
                                    Change your picture, or another agent's
 
+Scheduled tasks, your own or those of agents below you:
+  agentctl schedule create --name NAME --cron CRON [--tz ZONE] [--agent AGENT]
+                           [--missed once|all|skip] TEXT
+  agentctl schedule list [--agent AGENT] [--json]
+  agentctl schedule show [--before RUN_ID] [--json] SCHEDULE
+                                   Show the task and its past runs
+  agentctl schedule edit [--name NAME] [--cron CRON] [--tz ZONE] [--text TEXT]
+                         [--missed once|all|skip] SCHEDULE
+  agentctl schedule pause|resume|delete SCHEDULE
+  agentctl schedule run SCHEDULE   Run it now, besides its schedule
+  agentctl schedule resume-run RUN_ID
+                                   Finish a run that was interrupted
+
 Agents can set a --budget up to the default; only the operator can go higher.
 
 MODEL is haiku for simple tasks, sonnet (the default) for most work, or opus for
@@ -56,17 +69,23 @@ AGENT is a name or an ID. A TEXT of "-" is read from standard input.
 of up to 25 MB each.
 A picture is a built-in face, such as shades-grin or wink-tongue, or a PNG, JPEG,
 GIF or WebP file of up to 2 MB.
+CRON is minute, hour, day of the month, month and day of the week, such as
+"0 9 * * 1-5" for 09:00 from Monday to Friday. A day of the month can be L, the
+last one. ZONE is a time zone such as Europe/Berlin; the default is this machine's.
+SCHEDULE is a name or an ID. --missed says what happens to runs missed while the
+machine was off: once (the default) does the latest, all the latest 10, skip none.
 The socket is $AGENTD_SOCKET, or the default one for this user.
 `
 
 var errUsage = errors.New("usage")
 
 type client struct {
-	agents   pb.AgentServiceClient
-	sessions pb.SessionServiceClient
-	in       io.Reader
-	out      io.Writer
-	errOut   io.Writer
+	agents    pb.AgentServiceClient
+	sessions  pb.SessionServiceClient
+	schedules pb.ScheduleServiceClient
+	in        io.Reader
+	out       io.Writer
+	errOut    io.Writer
 }
 
 type command func(*client, context.Context, []string) error
@@ -76,6 +95,7 @@ var commands = map[string]command{
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
 	"picture": (*client).picture, "reset-budget": (*client).resetBudget, "rename": (*client).rename,
+	"schedule": (*client).schedule,
 }
 
 // Run executes one command and returns the process exit code.
@@ -106,7 +126,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if id := os.Getenv("AGENTD_AGENT_ID"); id != "" {
 		ctx = metadata.AppendToOutgoingContext(ctx, agentd.AgentIDKey, id)
 	}
-	c := &client{pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn), in, out, errOut}
+	c := &client{pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn), pb.NewScheduleServiceClient(conn), in, out, errOut}
 	switch err := run(c, ctx, args[1:]); {
 	case err == nil:
 		return 0

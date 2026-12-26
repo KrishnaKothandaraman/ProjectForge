@@ -68,14 +68,15 @@ var wait = func() time.Duration {
 }()
 
 type env struct {
-	t        *testing.T
-	ctx      context.Context
-	dir      string
-	cfg      agentd.Config
-	agents   pb.AgentServiceClient
-	sessions pb.SessionServiceClient
-	chief    *pb.Agent
-	stop     func()
+	t         *testing.T
+	ctx       context.Context
+	dir       string
+	cfg       agentd.Config
+	agents    pb.AgentServiceClient
+	sessions  pb.SessionServiceClient
+	schedules pb.ScheduleServiceClient
+	chief     *pb.Agent
+	stop      func()
 }
 
 func start(t *testing.T, configure ...func(*agentd.Config)) *env {
@@ -125,7 +126,7 @@ func (e *env) serve() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	e.agents, e.sessions = pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn)
+	e.agents, e.sessions, e.schedules = pb.NewAgentServiceClient(conn), pb.NewSessionServiceClient(conn), pb.NewScheduleServiceClient(conn)
 	stopped := false
 	e.stop = func() {
 		if stopped {

@@ -67,6 +67,26 @@ service SessionService {
   rpc CancelTurn(CancelTurnRequest) returns (CancelTurnResponse);
 }
 
+// ScheduleService manages tasks that agents do at set times. The operator may
+// manage every schedule, an agent only its own and those of its descendants.
+service ScheduleService {
+  rpc CreateSchedule(CreateScheduleRequest) returns (CreateScheduleResponse);
+  // Returns only what the caller may manage.
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse);
+  rpc UpdateSchedule(UpdateScheduleRequest) returns (UpdateScheduleResponse);
+  // Deletes its runs too. A run that the agent has not read yet is cancelled.
+  rpc DeleteSchedule(DeleteScheduleRequest) returns (DeleteScheduleResponse);
+  // Runs the task now, also while paused. The next run stays as it is.
+  // FAILED_PRECONDITION if the agent is stopped or the last run is unfinished.
+  rpc RunSchedule(RunScheduleRequest) returns (RunScheduleResponse);
+  // Asks the agent to finish an INTERRUPTED run without repeating what it already
+  // did. Same conditions as RunSchedule.
+  rpc ResumeRun(ResumeRunRequest) returns (ResumeRunResponse);
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  // Says when a schedule would run, without storing it.
+  rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse);
+}
+
 // ---------------------------------------------------------------- Agents
 
 enum AgentState {
@@ -373,6 +393,178 @@ message GetMessageResponse {
   Message message = 1;
 }
 
+// ------------------------------------------------------------- Schedules
+
+// What happens to runs that were due while agentd was not running or the
+// machine was asleep.
+enum MissedRuns {
+  MISSED_RUNS_UNSPECIFIED = 0;
+  // One run, however many were missed. The default.
+  MISSED_RUNS_ONCE = 1;
+  // Every one, one after the other, but at most the latest 10. This also makes a
+  // run wait for an unfinished one, which skips it otherwise.
+  MISSED_RUNS_ALL = 2;
+  MISSED_RUNS_SKIP = 3;
+}
+
+// A task that an agent does at set times.
+message Schedule {
+  string id = 1;
+  string agent_id = 2;
+  string name = 3;
+  // What the agent has to do.
+  string text = 4;
+  // Five fields. The day of the month may be L, the last one.
+  string cron = 5;
+  // Such as "Europe/Berlin".
+  string time_zone = 6;
+  bool paused = 7;
+  MissedRuns missed_runs = 8;
+  // The cron expression in words, such as "Every month on day 1 at 09:00".
+  string words = 9;
+  // Unset while paused.
+  google.protobuf.Timestamp next_run_time = 10;
+  // Without its answer. Unset before the first run.
+  Run last_run = 11;
+  google.protobuf.Timestamp create_time = 12;
+  // The agent that wrote the text. Unset if it was the operator.
+  string author_agent_id = 13;
+}
+
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  // The message waits for the agent.
+  RUN_STATE_QUEUED = 1;
+  // The agent has read the message.
+  RUN_STATE_RUNNING = 2;
+  // The turn that read the message has ended.
+  RUN_STATE_DONE = 3;
+  // It could not start.
+  RUN_STATE_FAILED = 4;
+  RUN_STATE_SKIPPED = 5;
+  // The turn was cut off, such as by an error, a stop or a restart of agentd. It
+  // is not repeated, but ResumeRun can continue it.
+  RUN_STATE_INTERRUPTED = 6;
+}
+
+message Run {
+  string id = 1;
+  string schedule_id = 2;
+  // The time it was meant for.
+  google.protobuf.Timestamp due_time = 3;
+  // Unset if it never started.
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp end_time = 5;
+  RunState state = 6;
+  // Started by RunSchedule.
+  bool manual = 7;
+  // How many earlier runs were missed and do not happen.
+  int32 missed_count = 8;
+  // Why it was skipped, failed or was interrupted.
+  string error = 9;
+  // What the turn cost that read the message, and those that resumed it. Runs read
+  // by the same turn share its cost.
+  double cost_usd = 10;
+  // The task as the agent got it, or the latest request to resume it. Unset if
+  // nothing was sent.
+  string message_id = 11;
+  // The agent's latest reply about this run, which may come in a later turn.
+  string answer_message_id = 12;
+  // The text of that reply or, without one, the last thing the agent wrote.
+  string answer = 13;
+}
+
+message CreateScheduleRequest {
+  // Defaults to the caller. The operator has to give it.
+  string agent_id = 1;
+  // At most 100 characters on one line.
+  string name = 2;
+  // At most 100,000 characters.
+  string text = 3;
+  string cron = 4;
+  // Defaults to this machine's.
+  string time_zone = 5;
+  MissedRuns missed_runs = 6;
+}
+
+message CreateScheduleResponse {
+  Schedule schedule = 1;
+}
+
+message ListSchedulesRequest {
+  // Empty means every agent.
+  string agent_id = 1;
+}
+
+message ListSchedulesResponse {
+  // Oldest first.
+  repeated Schedule schedules = 1;
+}
+
+// Unset fields stay as they are.
+message UpdateScheduleRequest {
+  string schedule_id = 1;
+  optional string name = 2;
+  optional string text = 3;
+  optional string cron = 4;
+  optional string time_zone = 5;
+  optional MissedRuns missed_runs = 6;
+  // Runs that were due while paused do not count as missed.
+  optional bool paused = 7;
+}
+
+message UpdateScheduleResponse {
+  Schedule schedule = 1;
+}
+
+message DeleteScheduleRequest {
+  string schedule_id = 1;
+}
+
+message DeleteScheduleResponse {}
+
+message RunScheduleRequest {
+  string schedule_id = 1;
+}
+
+message RunScheduleResponse {
+  Run run = 1;
+}
+
+message ResumeRunRequest {
+  string run_id = 1;
+}
+
+message ResumeRunResponse {
+  Run run = 1;
+}
+
+message ListRunsRequest {
+  string schedule_id = 1;
+  // Default 20, at most 100.
+  int32 page_size = 2;
+  // Only runs older than this one.
+  string before_run_id = 3;
+}
+
+message ListRunsResponse {
+  // Newest first.
+  repeated Run runs = 1;
+  bool more = 2;
+}
+
+message PreviewScheduleRequest {
+  string cron = 1;
+  // Defaults to this machine's.
+  string time_zone = 2;
+}
+
+message PreviewScheduleResponse {
+  string words = 1;
+  // The next three.
+  repeated google.protobuf.Timestamp next_run_times = 2;
+}
+
 // ---------------------------------------------------------------- Events
 
 message Event {
@@ -388,6 +580,9 @@ message Event {
     DeliveryChanged delivery_changed = 6;
     SessionUpdate session_update = 7;
     AccountLimits account_limits_changed = 8;
+    // Schedule created or changed, or one of its runs did.
+    Schedule schedule_changed = 9;
+    string schedule_deleted_id = 10;
   }
 }
 

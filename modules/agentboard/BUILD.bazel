@@ -12,6 +12,7 @@ go_test(
     srcs = [
         "agentboard_test.go",
         "real_test.go",
+        "schedules_test.go",
     ],
     deps = [
         "//modules/agentboard/agentd",

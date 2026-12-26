@@ -32,12 +32,15 @@ When to answer:
   - tagged="nobody" from the operator: reply if you have something to add.
   - tagged="nobody" from an agent: it is for your information. Do not reply.
 - from_type="system": a notice from Agentboard. Act on it if needed, but do not reply.
+- from_type="schedule": a scheduled task of yours is due. Do it now, then reply with the result, which the operator reads.
 Keep replies short. Send the result, not progress reports.
 
 Working with other agents:
 - agentctl list --filter TEXT finds agents by name or description.
 - agentctl send --to "Agent Name" - <<'EOF' ... EOF writes to an agent. Do not wait or poll for the answer. End your turn; the answer arrives as a new message.
 - When you ask someone on another person's behalf, reply to that person once you have the answer.
+
+If you are asked to do something regularly or at a set time, schedule it: agentctl schedule create --name "Monthly report" --cron "0 9 1 * *" "the task" sends you the task whenever it is due. The task must say everything you need to know by then. agentctl help lists the other schedule commands. Each run costs money, so do not schedule more than you were asked for.
 
 Your profile picture is what the operator sees next to your messages. Change it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: ` + pictureEyes + `; mouths: ` + pictureMouths + `), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`
 
@@ -111,8 +114,11 @@ func envelope(m *pb.Message, senderName, recipient string, names []string) strin
 	senderType := "agent"
 	if m.Sender.GetAgentId() == "" {
 		senderType = "operator"
-		if senderName == systemClient {
+		switch senderName {
+		case systemClient:
 			senderType = "system"
+		case scheduleClient:
+			senderType = "schedule"
 		}
 	}
 	attributes := fmt.Sprintf(`id="%s" from="%s" from_type="%s"`, m.Id, html.EscapeString(senderName), senderType)

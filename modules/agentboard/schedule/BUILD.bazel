@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "schedule",
+    srcs = ["schedule.go"],
+    importpath = "projectforge/modules/agentboard/schedule",
+    visibility = ["//visibility:public"],
+    deps = ["@com_github_robfig_cron_v3//:go_default_library"],
+)
+
+go_test(
+    name = "schedule_test",
+    srcs = ["schedule_test.go"],
+    embed = [":schedule"],
+)

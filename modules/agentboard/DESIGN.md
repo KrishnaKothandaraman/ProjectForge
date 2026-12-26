@@ -137,6 +137,7 @@ agentctl stop NAME_OR_ID
 agentctl resume NAME_OR_ID
 agentctl rename NAME_OR_ID NEW_NAME # operator only
 agentctl delete NAME_OR_ID
+agentctl schedule create|list|show|edit|pause|resume|delete|run|resume-run
 ```
 
 A short built-in system prompt teaches agents these commands and their place in
@@ -155,6 +156,49 @@ The Administrator uses Claude Code's own default model. `spawn_model` in a harne
 settings changes the default for spawned agents. The rule for `fable` is an
 instruction to the agents, not a check in agentd. Enforcing it needs the
 permission requests that come later.
+
+## Scheduled tasks
+
+A schedule belongs to one agent: a name, the task's text, a cron expression with a
+time zone, and what happens to missed runs. The operator manages all of them, an
+agent its own and those of agents below it.
+
+- **When.** agentd stores each schedule's next due time and compares it with the
+  clock every second. So stops, crashes and sleep all look the same: a due time that
+  has passed. Timers would stand still during sleep.
+- **What.** A due run is a message from the client `schedule`, shown to the agent
+  with `from_type="schedule"`. It queues, wakes the agent and counts towards its
+  budget like any other. It names who wrote the task, so that an agent's own words
+  do not pass for the operator's approval.
+- **Once.** The run, its message and the next due time are saved in one transaction,
+  and a schedule has at most one run per due time. A crash neither loses a run nor
+  starts a second one. As with any message, the agent can see it twice if a crash
+  falls between handing it over and reading it.
+- **Missed runs.** `once` does the latest, `all` the latest 10 one after the other,
+  `skip` none. A run more than 5 minutes late is missed. Such runs wait a minute
+  after a start or wake-up, until the network is back. The agent is told how late it
+  is and how many runs were dropped.
+- **Overlap.** While a run is unfinished, the next one is skipped, or waits with `all`.
+- **Clock changes.** A time that does not exist in spring runs at the moment the clock
+  jumps; one that comes twice in autumn runs once, except
+  in hourly schedules. A task for the 31st skips shorter
+  months; `L` is the last day of any month. When the clock is set back, the next
+  run is computed again.
+
+A run is QUEUED until the agent reads it, RUNNING until that turn ends, then DONE. It
+is FAILED if it never started, such as with a stopped agent, and SKIPPED as above. A
+turn that was cut off, by an error, a cancel, a stop, a restart or a spent budget,
+leaves it INTERRUPTED. agentd does not repeat that by itself, because half the work
+may be done. `ResumeRun` asks the agent to check that and do the rest, in the same run.
+Stopping an agent fails its queued runs; otherwise they would run whenever it is
+resumed.
+
+Replies carry the run's ID in their metadata (`agentd_run`), so the answer is found
+even if it comes in a later turn. Without a reply it is the turn's last text. Runs
+that one turn worked on share its cost evenly. The latest 100 runs of a schedule are kept.
+
+`modules/agentboard/schedule` computes due times and the words for them, so agentctl
+and AgentLens show the same. It uses robfig/cron (MIT) to parse.
 
 ## Harness adapters
 
@@ -244,7 +288,8 @@ until they reset. Those are therefore only as fresh as the latest process start.
   one that the fewest others have. A picture of its own is deleted once replaced.
   The built-in ones are faces named EYES-MOUTH, and `chief` for the Administrator.
   On start, an agent whose built-in picture no longer exists gets a new one.
-- Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`, `account_limits`
+- Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`, `account_limits`,
+  `schedules`, `runs`
 - Every change is written with its event in one transaction, so a client that
   reconnects with its last `sequence` misses nothing.
 - agentd runs as a systemd user unit. Stopping it stops its agents. On start,
