@@ -62,7 +62,7 @@ type Limit struct {
 
 // update is pushed to browsers. Only the fields of its type are set.
 type update struct {
-	Type      string            `json:"type"` // state, message, agents, channels, steps, limits or me
+	Type      string            `json:"type"` // state, message, agents, channels, steps, limits, unread or me
 	Connected bool              `json:"connected"`
 	Agents    []Agent           `json:"agents,omitempty"`
 	Steps     map[string][]Step `json:"steps,omitempty"`
@@ -78,6 +78,8 @@ type update struct {
 	// UnreadThreads are only in a browser's first update. Later changes come
 	// with the message that has the thread.
 	UnreadThreads []store.UnreadThread `json:"unreadThreads,omitzero"`
+	// Unread counts messages by conversation, for all that have some.
+	Unread map[string]int `json:"unread,omitzero"`
 }
 
 const (
@@ -103,7 +105,8 @@ type Server struct {
 	connected bool
 	known     []Agent
 	steps     map[string][]Step
-	limits    []Limit // never nil
+	limits    []Limit        // never nil
+	unread    map[string]int // as last published
 }
 
 // New creates a server. ctx ends open browser streams.
@@ -121,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.listMessages)
 	mux.HandleFunc("POST /api/conversations/{id}/messages", s.postMessage)
+	mux.HandleFunc("PUT /api/conversations/{id}/read", s.readChat)
 	mux.HandleFunc("GET /api/attachments/{id}", s.attachment)
 	mux.HandleFunc("GET /api/threads/{id}", s.showThread)
 	mux.HandleFunc("PUT /api/threads/{id}/read", s.readThread)
@@ -293,10 +297,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	chats, err := s.store.AgentChats(r.Context())
 	channels, channelsErr := s.channels(r.Context())
 	threads, threadsErr := s.store.UnreadThreads(r.Context())
+	unread, unreadErr := s.store.Unread(r.Context())
 	me, meErr := s.me(r.Context())
 	first, _ := json.Marshal(update{
 		Type: "state", Connected: s.connected, Agents: s.known, Steps: s.steps, Limits: s.limits,
-		Chats: chats, Channels: channels, UnreadThreads: threads, Me: me,
+		Chats: chats, Channels: channels, UnreadThreads: threads, Unread: unread, Me: me,
 	})
 	s.clients[queue] = true
 	s.mu.Unlock()
@@ -305,7 +310,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		delete(s.clients, queue)
 		s.mu.Unlock()
 	}()
-	if err := errors.Join(err, channelsErr, threadsErr, meErr); err != nil {
+	if err := errors.Join(err, channelsErr, threadsErr, unreadErr, meErr); err != nil {
 		slog.Error("list chats", "error", err)
 		respondError(w, http.StatusInternalServerError, "could not read chats")
 		return
@@ -357,4 +362,5 @@ func (s *Server) publishMessage(m *store.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.publish(update{Type: "message", Message: m})
+	s.publishUnread()
 }

@@ -106,6 +106,9 @@ goes to all members. `@Name` says who should answer; without it, any of them may
 Agents write to a channel with `agentctl send --to "A,B" --context "#name"`. Any
 message can have a thread, in channels and direct chats alike.
 
+Chats show how many messages are unread, and chats with an agent a red dot as well. A
+message counts as read once its chat is the selected one while you use the page.
+
 Each agent has a picture and can have a personality, which AgentLens can change. An
 agent changes its own picture with `agentctl picture shades-grin` or
 `agentctl picture --file me.png`. The user's own picture is set in the sidebar and

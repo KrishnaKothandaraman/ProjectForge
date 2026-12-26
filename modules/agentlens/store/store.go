@@ -109,6 +109,9 @@ var upgrades = []string{
 		status TEXT NOT NULL, error TEXT NOT NULL, PRIMARY KEY (message, agent_id));`,
 	// The user's own picture, in at most one row.
 	`CREATE TABLE my_picture (one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);`,
+	// How far the user has read each conversation. So far, all of it.
+	`CREATE TABLE reading (conversation TEXT PRIMARY KEY, read INTEGER NOT NULL);
+	INSERT INTO reading SELECT conversation, MAX(number) FROM messages GROUP BY conversation;`,
 }
 
 const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn
