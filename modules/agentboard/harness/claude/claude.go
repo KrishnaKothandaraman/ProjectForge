@@ -69,8 +69,9 @@ func (h *Harness) args(opts harness.Options, sessionID string) []string {
 		args = append(args, "--autocompact", strconv.FormatInt(opts.AutoCompactTokens, 10))
 	}
 	if opts.BudgetUSD > 0 {
-		// Claude Code counts a resumed session's earlier cost too.
-		args = append(args, "--max-budget-usd", strconv.FormatFloat(opts.PriorCostUSD+opts.BudgetUSD, 'f', 4, 64))
+		// This limits what the process spends. A resumed session's earlier cost,
+		// though part of the reported total, does not count.
+		args = append(args, "--max-budget-usd", strconv.FormatFloat(opts.BudgetUSD, 'f', -1, 64))
 	}
 	return args
 }

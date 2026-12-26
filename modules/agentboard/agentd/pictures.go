@@ -182,6 +182,13 @@ func (d *Daemon) UpdateAgent(ctx context.Context, req *pb.UpdateAgentRequest) (*
 		changed = changed || *req.BudgetUsd != agent.Config.GetBudgetUsd()
 		agent.Config.BudgetUsd = req.BudgetUsd
 	}
+	if req.ResetSpent {
+		if err := d.operatorOnly(ctx); err != nil {
+			return nil, err
+		}
+		changed = changed || spent(agent) > 0
+		agent.CostUsdAtReset = agent.Usage.GetCostUsd()
+	}
 	if !changed {
 		return &pb.UpdateAgentResponse{Agent: agent}, nil
 	}
@@ -196,17 +203,23 @@ func (d *Daemon) UpdateAgent(ctx context.Context, req *pb.UpdateAgentRequest) (*
 	return &pb.UpdateAgentResponse{Agent: agent}, nil
 }
 
+// spent is the cost that counts against an agent's budget.
+func spent(agent *pb.Agent) float64 { return agent.Usage.GetCostUsd() - agent.CostUsdAtReset }
+
+// costLimit is the total cost at which an agent's budget is spent.
+func costLimit(agent *pb.Agent) float64 { return agent.CostUsdAtReset + agent.Config.GetBudgetUsd() }
+
 // applyBudget saves an agent, and stops or resumes it as its budget demands. A
 // running turn goes on; its end checks the budget again.
 func (d *Daemon) applyBudget(tx *txn, agent *pb.Agent) error {
-	spent := agent.Usage.GetCostUsd() >= agent.Config.GetBudgetUsd()
+	exhausted := agent.Usage.GetCostUsd() >= costLimit(agent)
 	switch agent.State {
 	case pb.AgentState_AGENT_STATE_IDLE, pb.AgentState_AGENT_STATE_FAILED:
-		if spent {
+		if exhausted {
 			return d.stopForBudget(tx, agent)
 		}
 	case pb.AgentState_AGENT_STATE_STOPPED:
-		if !spent && agent.StateReason == budgetReason {
+		if !exhausted && agent.StateReason == budgetReason {
 			agent.State, agent.StateReason = pb.AgentState_AGENT_STATE_IDLE, ""
 		}
 	}
@@ -224,7 +237,7 @@ func (d *Daemon) stopForBudget(tx *txn, agent *pb.Agent) error {
 func (d *Daemon) operatorOnly(ctx context.Context) error {
 	caller, err := d.caller(ctx)
 	if err == nil && caller != nil {
-		err = status.Error(codes.PermissionDenied, "only the operator can change a budget or context window")
+		err = status.Error(codes.PermissionDenied, "only the operator can change or reset a budget, or change a context window")
 	}
 	return err
 }

@@ -287,8 +287,11 @@ type Agent struct {
 	// The most tokens the model accepts. The agent compacts earlier than that, see
 	// auto_compact_tokens. 0 until the agent's first turn has ended.
 	ContextWindow int64 `protobuf:"varint,17,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// usage.cost_usd when the operator last reset the spending. Only what was spent
+	// since then counts against the budget.
+	CostUsdAtReset float64 `protobuf:"fixed64,18,opt,name=cost_usd_at_reset,json=costUsdAtReset,proto3" json:"cost_usd_at_reset,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -436,6 +439,13 @@ func (x *Agent) GetContextTokens() int64 {
 func (x *Agent) GetContextWindow() int64 {
 	if x != nil {
 		return x.ContextWindow
+	}
+	return 0
+}
+
+func (x *Agent) GetCostUsdAtReset() float64 {
+	if x != nil {
+		return x.CostUsdAtReset
 	}
 	return 0
 }
@@ -1395,9 +1405,13 @@ type UpdateAgentRequest struct {
 	// running turn finishes with the old one.
 	Personality *string `protobuf:"bytes,2,opt,name=personality,proto3,oneof" json:"personality,omitempty"`
 	// Only the operator may change it. A running turn is not interrupted. Raising
-	// it above the agent's cost resumes an agent that was stopped for its budget.
-	// At or below the cost, the agent stops as soon as it is idle.
-	BudgetUsd     *float64 `protobuf:"fixed64,3,opt,name=budget_usd,json=budgetUsd,proto3,oneof" json:"budget_usd,omitempty"`
+	// it above what the agent has spent resumes one that was stopped for its budget.
+	// At or below that, the agent stops as soon as it is idle.
+	BudgetUsd *float64 `protobuf:"fixed64,3,opt,name=budget_usd,json=budgetUsd,proto3,oneof" json:"budget_usd,omitempty"`
+	// Counts the spending against the budget from 0 again. The agent's usage keeps
+	// the total. Only the operator may do it, also during a turn, whose whole cost
+	// then counts as new. Resumes an agent that was stopped for its budget.
+	ResetSpent    bool `protobuf:"varint,4,opt,name=reset_spent,json=resetSpent,proto3" json:"reset_spent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1451,6 +1465,13 @@ func (x *UpdateAgentRequest) GetBudgetUsd() float64 {
 		return *x.BudgetUsd
 	}
 	return 0
+}
+
+func (x *UpdateAgentRequest) GetResetSpent() bool {
+	if x != nil {
+		return x.ResetSpent
+	}
+	return false
 }
 
 type UpdateAgentResponse struct {
@@ -4058,7 +4079,7 @@ var File_agentboard_v1_agentboard_proto protoreflect.FileDescriptor
 
 const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\n" +
-	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc4\x05\n" +
+	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xef\x05\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -4079,7 +4100,8 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\vpersonality\x18\x0e \x01(\tR\vpersonality\x120\n" +
 	"\apicture\x18\x0f \x01(\v2\x16.agentboard.v1.PictureR\apicture\x12%\n" +
 	"\x0econtext_tokens\x18\x10 \x01(\x03R\rcontextTokens\x12%\n" +
-	"\x0econtext_window\x18\x11 \x01(\x03R\rcontextWindow\"U\n" +
+	"\x0econtext_window\x18\x11 \x01(\x03R\rcontextWindow\x12)\n" +
+	"\x11cost_usd_at_reset\x18\x12 \x01(\x01R\x0ecostUsdAtReset\"U\n" +
 	"\aPicture\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -4140,12 +4162,14 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"reset_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tresetTime\"\x19\n" +
 	"\x17GetAccountLimitsRequest\"P\n" +
 	"\x18GetAccountLimitsResponse\x124\n" +
-	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\x99\x01\n" +
+	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\xba\x01\n" +
 	"\x12UpdateAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12%\n" +
 	"\vpersonality\x18\x02 \x01(\tH\x00R\vpersonality\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"budget_usd\x18\x03 \x01(\x01H\x01R\tbudgetUsd\x88\x01\x01B\x0e\n" +
+	"budget_usd\x18\x03 \x01(\x01H\x01R\tbudgetUsd\x88\x01\x01\x12\x1f\n" +
+	"\vreset_spent\x18\x04 \x01(\bR\n" +
+	"resetSpentB\x0e\n" +
 	"\f_personalityB\r\n" +
 	"\v_budget_usd\"A\n" +
 	"\x13UpdateAgentResponse\x12*\n" +

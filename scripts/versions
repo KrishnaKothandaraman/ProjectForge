@@ -4,7 +4,7 @@
 # Raise agentd or agentlens when it gains something that another part relies on, or
 # when it changes its database. Then raise what the other part needs.
 # agentd must keep working with an older agentlens, and agentlens with an older web.
-agentd=1
+agentd=2
 agentlens=1
-agentlens_needs_agentd=1
+agentlens_needs_agentd=2
 web_needs_agentlens=1

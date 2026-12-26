@@ -47,6 +47,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	os.Setenv("FAKECLAUDE_DIR", dir)
 	os.Unsetenv("AGENTD_AGENT_ID")
+	os.Setenv("AGENTD_SOCKET", "/does/not/exist") // Never the agentd in use here.
 	// Race-enabled children would otherwise each sleep a second on exit.
 	os.Setenv("GORACE", "atexit_sleep_ms=0")
 	code := m.Run()
@@ -720,6 +721,106 @@ func TestRaiseBudgetDuringTurn(t *testing.T) {
 	}
 }
 
+func TestResetBudget(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	stopped, idle := pb.AgentState_AGENT_STATE_STOPPED, pb.AgentState_AGENT_STATE_IDLE
+	reset := func(ctx context.Context, a *pb.Agent, want codes.Code) *pb.Agent {
+		t.Helper()
+		resp, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, ResetSpent: true})
+		e.code(err, want)
+		return resp.GetAgent()
+	}
+	say := func(a *pb.Agent, prompt, want string) {
+		t.Helper()
+		if said, _, err := e.prompt(a, prompt); err != nil || said != want {
+			t.Errorf("said %q, %v; want %q", said, err, want)
+		}
+	}
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	say(lead, "!cost 0.8\n!say one", "one")
+	before := e.untilState(lead, idle)
+	reset(e.as(e.chief), lead, codes.PermissionDenied)
+	reset(e.as(lead), lead, codes.PermissionDenied)
+	if got := e.get(lead); got.CostUsdAtReset != 0 {
+		t.Errorf("an agent reset it: %v", got)
+	}
+
+	// The total stays, and the idle process with its old limit is replaced.
+	got := reset(e.ctx, lead, codes.OK)
+	if total := before.Usage.CostUsd; got.CostUsdAtReset != total || got.Usage.CostUsd != total || got.Config.GetBudgetUsd() != 1 {
+		t.Errorf("reset: %v", got)
+	}
+	say(lead, "!cost 0.8\n!say two", "two")
+	e.untilState(lead, idle)
+
+	// It survives a restart: the total is past the budget, the new spending is not.
+	e.stop()
+	e.serve()
+	say(lead, "!say three", "three")
+	e.untilState(lead, idle)
+
+	// Spending the budget again stops the agent; a reset lets it go on.
+	e.send("!cost 0.8", lead)
+	if got := e.untilState(lead, stopped); got.StateReason != "budget" {
+		t.Errorf("stopped: %v", got)
+	}
+	_, err := e.sessions.ResumeSession(e.ctx, &pb.ResumeSessionRequest{SessionId: lead.CurrentSessionId})
+	e.code(err, codes.FailedPrecondition)
+	if got := reset(e.ctx, lead, codes.OK); got.State != idle || got.StateReason != "" {
+		t.Errorf("reset after the budget: %v", got)
+	}
+	say(lead, "!say four", "four")
+
+	// An agent stopped for another reason stays stopped.
+	e.untilState(lead, idle)
+	_, err = e.agents.StopAgent(e.ctx, &pb.StopAgentRequest{AgentId: lead.Id})
+	e.check(err)
+	if got := reset(e.ctx, lead, codes.OK); got.State != stopped {
+		t.Errorf("resumed an agent stopped on request: %v", got)
+	}
+}
+
+// The process ends the turn at its old limit, though the agent may go on.
+func TestResetBudgetDuringTurn(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	if _, _, err := e.prompt(lead, "!cost 0.6"); err != nil {
+		t.Fatal(err)
+	}
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	started := filepath.Join(e.dir, "started")
+	e.send("!sh touch "+started+"; sleep 0.3\n!cost 0.6\n!say never reached", lead)
+	e.until("the turn", func() bool { _, err := os.Stat(started); return err == nil })
+	resp, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id, ResetSpent: true})
+	e.check(err)
+	if got := resp.Agent.State; got != pb.AgentState_AGENT_STATE_RUNNING {
+		t.Errorf("a turn was interrupted: %v", got)
+	}
+	e.untilMessage("carry on where you left off")
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if said, _, err := e.prompt(lead, "!say works"); err != nil || said != "works" {
+		t.Errorf("said %q, %v", said, err)
+	}
+}
+
+// A new process must stop a turn at what is left, not at the whole budget.
+func TestBudgetAfterRestart(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	lead := e.spawn(e.ctx, "Lead", &pb.AgentConfig{BudgetUsd: new(1.0)})
+	_, _, err := e.prompt(lead, "!cost 0.8")
+	e.check(err)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	e.stop()
+	e.serve()
+	if said, _, _ := e.prompt(lead, "!cost 0.3\n!say past the budget"); said != "" {
+		t.Errorf("said %q", said)
+	}
+	e.untilState(lead, pb.AgentState_AGENT_STATE_STOPPED)
+}
+
 func TestResumeWithBudget(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -1369,6 +1470,7 @@ func TestAgentctl(t *testing.T) {
 	run("", "cancel", "Fleet Chief")
 	run("Stopped 2 agent(s)", "stop", "Project X Lead", "--grace", "1s")
 	run("Resumed", "resume", "--budget", "9", "--context-window", "250000", "Project X Lead")
+	run("whole budget of $9.00 again", "reset-budget", "Project X Lead")
 	run("Deleted 2 agent(s)", "delete", "Project X Lead")
 
 	fail(2, "Usage")
@@ -1384,10 +1486,10 @@ func TestAgentctl(t *testing.T) {
 	fail(1, "no message", "show", "nope")
 	fail(1, "text is required", "prompt", "Fleet Chief", " ")
 	fail(1, "cannot be deleted", "delete", "Fleet Chief")
-	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"delete"}, {"spawn", "x"}} {
+	for _, args := range [][]string{{"send"}, {"reply"}, {"show"}, {"prompt"}, {"attach"}, {"cancel"}, {"resume"}, {"reset-budget"}, {"delete"}, {"spawn", "x"}} {
 		fail(2, "expected", args...)
 	}
-	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"delete", "Nobody"}} {
+	for _, args := range [][]string{{"prompt", "Nobody", "x"}, {"attach", "Nobody"}, {"cancel", "Nobody"}, {"resume", "Nobody"}, {"reset-budget", "Nobody"}, {"delete", "Nobody"}} {
 		fail(1, "no agent named", args...)
 	}
 	t.Setenv("AGENTD_SOCKET", "/does/not/exist")

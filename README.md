@@ -114,7 +114,8 @@ kept in AgentLens's database.
 Every agent has a budget, $20 unless set otherwise, and stops once it has spent it.
 Agents cannot give the agents they create more than that default. Only you can change
 a budget, in AgentLens at any time or with `agentctl resume --budget`
-while no turn runs. Raising it lets a stopped agent go on.
+while no turn runs. Raising it lets a stopped agent go on. So does resetting what the
+agent has spent to $0, with `agentctl reset-budget`; its total cost is kept.
 
 It listens on 127.0.0.1 only and refuses requests from other websites, because
 agents can run commands on this machine.

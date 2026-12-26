@@ -121,8 +121,8 @@ func (d *Daemon) ResumeSession(ctx context.Context, req *pb.ResumeSessionRequest
 			agent.Config.BudgetUsd = req.BudgetUsd
 		}
 	}
-	if spent, budget := agent.Usage.GetCostUsd(), agent.Config.GetBudgetUsd(); spent >= budget {
-		return nil, status.Errorf(codes.FailedPrecondition, "%q has spent $%.2f of its $%.2f budget; the operator must raise it", agent.Name, spent, budget)
+	if agent.Usage.GetCostUsd() >= costLimit(agent) {
+		return nil, status.Errorf(codes.FailedPrecondition, "%q has spent $%.2f of its $%.2f budget; the operator must raise or reset it", agent.Name, spent(agent), agent.Config.GetBudgetUsd())
 	}
 	if req.AutoCompactTokens != nil {
 		agent.Config.AutoCompactTokens = req.AutoCompactTokens

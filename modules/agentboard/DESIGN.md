@@ -189,8 +189,13 @@ schema; the app server is marked experimental.
   is not interrupted. Raising it above the cost resumes an agent that was stopped for
   its budget, but not one stopped for another reason. At or below the cost, the agent
   stops at once if idle, otherwise after its turn.
-- Claude Code gets the remaining budget as `--max-budget-usd` when it starts, and
-  once there refuses every later turn. A changed budget therefore needs a new
+- The operator can reset what an agent has spent (`reset_spent`, or
+  `agentctl reset-budget`). The budget then counts from 0, while the usage keeps the
+  total: `cost_usd_at_reset` holds the total at the reset. It works during a turn too,
+  but a turn's cost is known only at its end, so all of it counts as new.
+- Claude Code gets the remaining budget as `--max-budget-usd` when it starts. It
+  counts only what that process spends, also when it resumes a session, and once
+  there refuses every later turn. A changed or reset budget therefore needs a new
   process, after the turn. If the turn still ends at the old, lower limit, agentd
   starts a new process and tells the agent to carry on.
 - A parent gets a notice when a child fails, has a failed turn or spends its
