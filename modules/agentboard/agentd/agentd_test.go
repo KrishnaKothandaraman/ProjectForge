@@ -254,7 +254,7 @@ func TestMergeLimits(t *testing.T) {
 	if strings.Join(got, ", ") != "5 hours, Weekly, A weekly, C weekly" || len(reported.Limits) != 2 {
 		t.Errorf("merged = %v", got)
 	}
-	if first := mergeLimits(nil, reported, now); len(first.Limits) != 2 {
+	if first := mergeLimits(nil, reported, now); len(first.Limits) != 2 || !first.Limits[0].ReadTime.AsTime().Equal(now) {
 		t.Errorf("first = %v", first)
 	}
 }

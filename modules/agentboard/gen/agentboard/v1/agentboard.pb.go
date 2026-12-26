@@ -1272,7 +1272,10 @@ type AccountLimit struct {
 	Name        string  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	UsedPercent float64 `protobuf:"fixed64,2,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
 	// Unset when the harness does not say.
-	ResetTime     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`
+	ResetTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`
+	// When a process reported this limit. After reset_time, used_percent is about a
+	// period that is over.
+	ReadTime      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=read_time,json=readTime,proto3" json:"read_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1328,6 +1331,13 @@ func (x *AccountLimit) GetResetTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *AccountLimit) GetReadTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadTime
+	}
+	return nil
+}
+
 type GetAccountLimitsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1366,7 +1376,8 @@ func (*GetAccountLimitsRequest) Descriptor() ([]byte, []int) {
 
 type GetAccountLimitsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty from agentd's start until an agent's process reports them.
+	// The last known ones, also from before agentd started. Empty until an agent's
+	// process has ever reported them.
 	Limits        *AccountLimits `protobuf:"bytes,1,opt,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4177,12 +4188,13 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\x13DeleteAgentResponse\x12*\n" +
 	"\x11deleted_agent_ids\x18\x01 \x03(\tR\x0fdeletedAgentIds\"D\n" +
 	"\rAccountLimits\x123\n" +
-	"\x06limits\x18\x01 \x03(\v2\x1b.agentboard.v1.AccountLimitR\x06limits\"\x80\x01\n" +
+	"\x06limits\x18\x01 \x03(\v2\x1b.agentboard.v1.AccountLimitR\x06limits\"\xb9\x01\n" +
 	"\fAccountLimit\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fused_percent\x18\x02 \x01(\x01R\vusedPercent\x129\n" +
 	"\n" +
-	"reset_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tresetTime\"\x19\n" +
+	"reset_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tresetTime\x127\n" +
+	"\tread_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\breadTime\"\x19\n" +
 	"\x17GetAccountLimitsRequest\"P\n" +
 	"\x18GetAccountLimitsResponse\x124\n" +
 	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\xdc\x01\n" +
@@ -4538,92 +4550,93 @@ var file_agentboard_v1_agentboard_proto_depIdxs = []int32{
 	63, // 13: agentboard.v1.StopAgentRequest.grace_period:type_name -> google.protobuf.Duration
 	19, // 14: agentboard.v1.AccountLimits.limits:type_name -> agentboard.v1.AccountLimit
 	62, // 15: agentboard.v1.AccountLimit.reset_time:type_name -> google.protobuf.Timestamp
-	18, // 16: agentboard.v1.GetAccountLimitsResponse.limits:type_name -> agentboard.v1.AccountLimits
-	4,  // 17: agentboard.v1.UpdateAgentResponse.agent:type_name -> agentboard.v1.Agent
-	4,  // 18: agentboard.v1.SetPictureResponse.agent:type_name -> agentboard.v1.Agent
-	26, // 19: agentboard.v1.Message.sender:type_name -> agentboard.v1.Participant
-	64, // 20: agentboard.v1.Message.metadata:type_name -> google.protobuf.Struct
-	29, // 21: agentboard.v1.Message.deliveries:type_name -> agentboard.v1.Delivery
-	62, // 22: agentboard.v1.Message.create_time:type_name -> google.protobuf.Timestamp
-	28, // 23: agentboard.v1.Message.attachments:type_name -> agentboard.v1.Attachment
-	1,  // 24: agentboard.v1.Delivery.state:type_name -> agentboard.v1.DeliveryState
-	62, // 25: agentboard.v1.Delivery.update_time:type_name -> google.protobuf.Timestamp
-	64, // 26: agentboard.v1.SendMessageRequest.metadata:type_name -> google.protobuf.Struct
-	27, // 27: agentboard.v1.SendMessageResponse.message:type_name -> agentboard.v1.Message
-	27, // 28: agentboard.v1.ReplyMessageResponse.message:type_name -> agentboard.v1.Message
-	27, // 29: agentboard.v1.GetMessageResponse.message:type_name -> agentboard.v1.Message
-	62, // 30: agentboard.v1.Event.time:type_name -> google.protobuf.Timestamp
-	4,  // 31: agentboard.v1.Event.agent_changed:type_name -> agentboard.v1.Agent
-	27, // 32: agentboard.v1.Event.message_created:type_name -> agentboard.v1.Message
-	37, // 33: agentboard.v1.Event.delivery_changed:type_name -> agentboard.v1.DeliveryChanged
-	55, // 34: agentboard.v1.Event.session_update:type_name -> agentboard.v1.SessionUpdate
-	18, // 35: agentboard.v1.Event.account_limits_changed:type_name -> agentboard.v1.AccountLimits
-	29, // 36: agentboard.v1.DeliveryChanged.delivery:type_name -> agentboard.v1.Delivery
-	36, // 37: agentboard.v1.WatchEventsResponse.event:type_name -> agentboard.v1.Event
-	42, // 38: agentboard.v1.InitializeResponse.harnesses:type_name -> agentboard.v1.HarnessInfo
-	43, // 39: agentboard.v1.InitializeResponse.limits:type_name -> agentboard.v1.Limits
-	7,  // 40: agentboard.v1.Session.usage:type_name -> agentboard.v1.Usage
-	62, // 41: agentboard.v1.Session.create_time:type_name -> google.protobuf.Timestamp
-	62, // 42: agentboard.v1.Session.update_time:type_name -> google.protobuf.Timestamp
-	44, // 43: agentboard.v1.NewSessionResponse.session:type_name -> agentboard.v1.Session
-	44, // 44: agentboard.v1.ResumeSessionResponse.session:type_name -> agentboard.v1.Session
-	44, // 45: agentboard.v1.ListSessionsResponse.sessions:type_name -> agentboard.v1.Session
-	27, // 46: agentboard.v1.PromptResponse.message:type_name -> agentboard.v1.Message
-	55, // 47: agentboard.v1.PromptResponse.update:type_name -> agentboard.v1.SessionUpdate
-	2,  // 48: agentboard.v1.PromptResponse.stop_reason:type_name -> agentboard.v1.StopReason
-	56, // 49: agentboard.v1.SessionUpdate.turn_started:type_name -> agentboard.v1.TurnStarted
-	57, // 50: agentboard.v1.SessionUpdate.turn_ended:type_name -> agentboard.v1.TurnEnded
-	58, // 51: agentboard.v1.SessionUpdate.agent_message_chunk:type_name -> agentboard.v1.TextChunk
-	58, // 52: agentboard.v1.SessionUpdate.agent_thought_chunk:type_name -> agentboard.v1.TextChunk
-	59, // 53: agentboard.v1.SessionUpdate.tool_call:type_name -> agentboard.v1.ToolCall
-	60, // 54: agentboard.v1.SessionUpdate.tool_call_update:type_name -> agentboard.v1.ToolCallUpdate
-	61, // 55: agentboard.v1.SessionUpdate.compaction:type_name -> agentboard.v1.Compaction
-	2,  // 56: agentboard.v1.TurnEnded.stop_reason:type_name -> agentboard.v1.StopReason
-	7,  // 57: agentboard.v1.TurnEnded.usage:type_name -> agentboard.v1.Usage
-	64, // 58: agentboard.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	3,  // 59: agentboard.v1.ToolCall.status:type_name -> agentboard.v1.ToolCallStatus
-	3,  // 60: agentboard.v1.ToolCallUpdate.status:type_name -> agentboard.v1.ToolCallStatus
-	8,  // 61: agentboard.v1.AgentService.SpawnAgent:input_type -> agentboard.v1.SpawnAgentRequest
-	10, // 62: agentboard.v1.AgentService.GetAgent:input_type -> agentboard.v1.GetAgentRequest
-	12, // 63: agentboard.v1.AgentService.ListAgents:input_type -> agentboard.v1.ListAgentsRequest
-	14, // 64: agentboard.v1.AgentService.StopAgent:input_type -> agentboard.v1.StopAgentRequest
-	16, // 65: agentboard.v1.AgentService.DeleteAgent:input_type -> agentboard.v1.DeleteAgentRequest
-	22, // 66: agentboard.v1.AgentService.UpdateAgent:input_type -> agentboard.v1.UpdateAgentRequest
-	24, // 67: agentboard.v1.AgentService.SetPicture:input_type -> agentboard.v1.SetPictureRequest
-	30, // 68: agentboard.v1.AgentService.SendMessage:input_type -> agentboard.v1.SendMessageRequest
-	32, // 69: agentboard.v1.AgentService.ReplyMessage:input_type -> agentboard.v1.ReplyMessageRequest
-	34, // 70: agentboard.v1.AgentService.GetMessage:input_type -> agentboard.v1.GetMessageRequest
-	20, // 71: agentboard.v1.AgentService.GetAccountLimits:input_type -> agentboard.v1.GetAccountLimitsRequest
-	38, // 72: agentboard.v1.AgentService.WatchEvents:input_type -> agentboard.v1.WatchEventsRequest
-	40, // 73: agentboard.v1.SessionService.Initialize:input_type -> agentboard.v1.InitializeRequest
-	45, // 74: agentboard.v1.SessionService.NewSession:input_type -> agentboard.v1.NewSessionRequest
-	47, // 75: agentboard.v1.SessionService.ResumeSession:input_type -> agentboard.v1.ResumeSessionRequest
-	49, // 76: agentboard.v1.SessionService.ListSessions:input_type -> agentboard.v1.ListSessionsRequest
-	51, // 77: agentboard.v1.SessionService.Prompt:input_type -> agentboard.v1.PromptRequest
-	53, // 78: agentboard.v1.SessionService.CancelTurn:input_type -> agentboard.v1.CancelTurnRequest
-	9,  // 79: agentboard.v1.AgentService.SpawnAgent:output_type -> agentboard.v1.SpawnAgentResponse
-	11, // 80: agentboard.v1.AgentService.GetAgent:output_type -> agentboard.v1.GetAgentResponse
-	13, // 81: agentboard.v1.AgentService.ListAgents:output_type -> agentboard.v1.ListAgentsResponse
-	15, // 82: agentboard.v1.AgentService.StopAgent:output_type -> agentboard.v1.StopAgentResponse
-	17, // 83: agentboard.v1.AgentService.DeleteAgent:output_type -> agentboard.v1.DeleteAgentResponse
-	23, // 84: agentboard.v1.AgentService.UpdateAgent:output_type -> agentboard.v1.UpdateAgentResponse
-	25, // 85: agentboard.v1.AgentService.SetPicture:output_type -> agentboard.v1.SetPictureResponse
-	31, // 86: agentboard.v1.AgentService.SendMessage:output_type -> agentboard.v1.SendMessageResponse
-	33, // 87: agentboard.v1.AgentService.ReplyMessage:output_type -> agentboard.v1.ReplyMessageResponse
-	35, // 88: agentboard.v1.AgentService.GetMessage:output_type -> agentboard.v1.GetMessageResponse
-	21, // 89: agentboard.v1.AgentService.GetAccountLimits:output_type -> agentboard.v1.GetAccountLimitsResponse
-	39, // 90: agentboard.v1.AgentService.WatchEvents:output_type -> agentboard.v1.WatchEventsResponse
-	41, // 91: agentboard.v1.SessionService.Initialize:output_type -> agentboard.v1.InitializeResponse
-	46, // 92: agentboard.v1.SessionService.NewSession:output_type -> agentboard.v1.NewSessionResponse
-	48, // 93: agentboard.v1.SessionService.ResumeSession:output_type -> agentboard.v1.ResumeSessionResponse
-	50, // 94: agentboard.v1.SessionService.ListSessions:output_type -> agentboard.v1.ListSessionsResponse
-	52, // 95: agentboard.v1.SessionService.Prompt:output_type -> agentboard.v1.PromptResponse
-	54, // 96: agentboard.v1.SessionService.CancelTurn:output_type -> agentboard.v1.CancelTurnResponse
-	79, // [79:97] is the sub-list for method output_type
-	61, // [61:79] is the sub-list for method input_type
-	61, // [61:61] is the sub-list for extension type_name
-	61, // [61:61] is the sub-list for extension extendee
-	0,  // [0:61] is the sub-list for field type_name
+	62, // 16: agentboard.v1.AccountLimit.read_time:type_name -> google.protobuf.Timestamp
+	18, // 17: agentboard.v1.GetAccountLimitsResponse.limits:type_name -> agentboard.v1.AccountLimits
+	4,  // 18: agentboard.v1.UpdateAgentResponse.agent:type_name -> agentboard.v1.Agent
+	4,  // 19: agentboard.v1.SetPictureResponse.agent:type_name -> agentboard.v1.Agent
+	26, // 20: agentboard.v1.Message.sender:type_name -> agentboard.v1.Participant
+	64, // 21: agentboard.v1.Message.metadata:type_name -> google.protobuf.Struct
+	29, // 22: agentboard.v1.Message.deliveries:type_name -> agentboard.v1.Delivery
+	62, // 23: agentboard.v1.Message.create_time:type_name -> google.protobuf.Timestamp
+	28, // 24: agentboard.v1.Message.attachments:type_name -> agentboard.v1.Attachment
+	1,  // 25: agentboard.v1.Delivery.state:type_name -> agentboard.v1.DeliveryState
+	62, // 26: agentboard.v1.Delivery.update_time:type_name -> google.protobuf.Timestamp
+	64, // 27: agentboard.v1.SendMessageRequest.metadata:type_name -> google.protobuf.Struct
+	27, // 28: agentboard.v1.SendMessageResponse.message:type_name -> agentboard.v1.Message
+	27, // 29: agentboard.v1.ReplyMessageResponse.message:type_name -> agentboard.v1.Message
+	27, // 30: agentboard.v1.GetMessageResponse.message:type_name -> agentboard.v1.Message
+	62, // 31: agentboard.v1.Event.time:type_name -> google.protobuf.Timestamp
+	4,  // 32: agentboard.v1.Event.agent_changed:type_name -> agentboard.v1.Agent
+	27, // 33: agentboard.v1.Event.message_created:type_name -> agentboard.v1.Message
+	37, // 34: agentboard.v1.Event.delivery_changed:type_name -> agentboard.v1.DeliveryChanged
+	55, // 35: agentboard.v1.Event.session_update:type_name -> agentboard.v1.SessionUpdate
+	18, // 36: agentboard.v1.Event.account_limits_changed:type_name -> agentboard.v1.AccountLimits
+	29, // 37: agentboard.v1.DeliveryChanged.delivery:type_name -> agentboard.v1.Delivery
+	36, // 38: agentboard.v1.WatchEventsResponse.event:type_name -> agentboard.v1.Event
+	42, // 39: agentboard.v1.InitializeResponse.harnesses:type_name -> agentboard.v1.HarnessInfo
+	43, // 40: agentboard.v1.InitializeResponse.limits:type_name -> agentboard.v1.Limits
+	7,  // 41: agentboard.v1.Session.usage:type_name -> agentboard.v1.Usage
+	62, // 42: agentboard.v1.Session.create_time:type_name -> google.protobuf.Timestamp
+	62, // 43: agentboard.v1.Session.update_time:type_name -> google.protobuf.Timestamp
+	44, // 44: agentboard.v1.NewSessionResponse.session:type_name -> agentboard.v1.Session
+	44, // 45: agentboard.v1.ResumeSessionResponse.session:type_name -> agentboard.v1.Session
+	44, // 46: agentboard.v1.ListSessionsResponse.sessions:type_name -> agentboard.v1.Session
+	27, // 47: agentboard.v1.PromptResponse.message:type_name -> agentboard.v1.Message
+	55, // 48: agentboard.v1.PromptResponse.update:type_name -> agentboard.v1.SessionUpdate
+	2,  // 49: agentboard.v1.PromptResponse.stop_reason:type_name -> agentboard.v1.StopReason
+	56, // 50: agentboard.v1.SessionUpdate.turn_started:type_name -> agentboard.v1.TurnStarted
+	57, // 51: agentboard.v1.SessionUpdate.turn_ended:type_name -> agentboard.v1.TurnEnded
+	58, // 52: agentboard.v1.SessionUpdate.agent_message_chunk:type_name -> agentboard.v1.TextChunk
+	58, // 53: agentboard.v1.SessionUpdate.agent_thought_chunk:type_name -> agentboard.v1.TextChunk
+	59, // 54: agentboard.v1.SessionUpdate.tool_call:type_name -> agentboard.v1.ToolCall
+	60, // 55: agentboard.v1.SessionUpdate.tool_call_update:type_name -> agentboard.v1.ToolCallUpdate
+	61, // 56: agentboard.v1.SessionUpdate.compaction:type_name -> agentboard.v1.Compaction
+	2,  // 57: agentboard.v1.TurnEnded.stop_reason:type_name -> agentboard.v1.StopReason
+	7,  // 58: agentboard.v1.TurnEnded.usage:type_name -> agentboard.v1.Usage
+	64, // 59: agentboard.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	3,  // 60: agentboard.v1.ToolCall.status:type_name -> agentboard.v1.ToolCallStatus
+	3,  // 61: agentboard.v1.ToolCallUpdate.status:type_name -> agentboard.v1.ToolCallStatus
+	8,  // 62: agentboard.v1.AgentService.SpawnAgent:input_type -> agentboard.v1.SpawnAgentRequest
+	10, // 63: agentboard.v1.AgentService.GetAgent:input_type -> agentboard.v1.GetAgentRequest
+	12, // 64: agentboard.v1.AgentService.ListAgents:input_type -> agentboard.v1.ListAgentsRequest
+	14, // 65: agentboard.v1.AgentService.StopAgent:input_type -> agentboard.v1.StopAgentRequest
+	16, // 66: agentboard.v1.AgentService.DeleteAgent:input_type -> agentboard.v1.DeleteAgentRequest
+	22, // 67: agentboard.v1.AgentService.UpdateAgent:input_type -> agentboard.v1.UpdateAgentRequest
+	24, // 68: agentboard.v1.AgentService.SetPicture:input_type -> agentboard.v1.SetPictureRequest
+	30, // 69: agentboard.v1.AgentService.SendMessage:input_type -> agentboard.v1.SendMessageRequest
+	32, // 70: agentboard.v1.AgentService.ReplyMessage:input_type -> agentboard.v1.ReplyMessageRequest
+	34, // 71: agentboard.v1.AgentService.GetMessage:input_type -> agentboard.v1.GetMessageRequest
+	20, // 72: agentboard.v1.AgentService.GetAccountLimits:input_type -> agentboard.v1.GetAccountLimitsRequest
+	38, // 73: agentboard.v1.AgentService.WatchEvents:input_type -> agentboard.v1.WatchEventsRequest
+	40, // 74: agentboard.v1.SessionService.Initialize:input_type -> agentboard.v1.InitializeRequest
+	45, // 75: agentboard.v1.SessionService.NewSession:input_type -> agentboard.v1.NewSessionRequest
+	47, // 76: agentboard.v1.SessionService.ResumeSession:input_type -> agentboard.v1.ResumeSessionRequest
+	49, // 77: agentboard.v1.SessionService.ListSessions:input_type -> agentboard.v1.ListSessionsRequest
+	51, // 78: agentboard.v1.SessionService.Prompt:input_type -> agentboard.v1.PromptRequest
+	53, // 79: agentboard.v1.SessionService.CancelTurn:input_type -> agentboard.v1.CancelTurnRequest
+	9,  // 80: agentboard.v1.AgentService.SpawnAgent:output_type -> agentboard.v1.SpawnAgentResponse
+	11, // 81: agentboard.v1.AgentService.GetAgent:output_type -> agentboard.v1.GetAgentResponse
+	13, // 82: agentboard.v1.AgentService.ListAgents:output_type -> agentboard.v1.ListAgentsResponse
+	15, // 83: agentboard.v1.AgentService.StopAgent:output_type -> agentboard.v1.StopAgentResponse
+	17, // 84: agentboard.v1.AgentService.DeleteAgent:output_type -> agentboard.v1.DeleteAgentResponse
+	23, // 85: agentboard.v1.AgentService.UpdateAgent:output_type -> agentboard.v1.UpdateAgentResponse
+	25, // 86: agentboard.v1.AgentService.SetPicture:output_type -> agentboard.v1.SetPictureResponse
+	31, // 87: agentboard.v1.AgentService.SendMessage:output_type -> agentboard.v1.SendMessageResponse
+	33, // 88: agentboard.v1.AgentService.ReplyMessage:output_type -> agentboard.v1.ReplyMessageResponse
+	35, // 89: agentboard.v1.AgentService.GetMessage:output_type -> agentboard.v1.GetMessageResponse
+	21, // 90: agentboard.v1.AgentService.GetAccountLimits:output_type -> agentboard.v1.GetAccountLimitsResponse
+	39, // 91: agentboard.v1.AgentService.WatchEvents:output_type -> agentboard.v1.WatchEventsResponse
+	41, // 92: agentboard.v1.SessionService.Initialize:output_type -> agentboard.v1.InitializeResponse
+	46, // 93: agentboard.v1.SessionService.NewSession:output_type -> agentboard.v1.NewSessionResponse
+	48, // 94: agentboard.v1.SessionService.ResumeSession:output_type -> agentboard.v1.ResumeSessionResponse
+	50, // 95: agentboard.v1.SessionService.ListSessions:output_type -> agentboard.v1.ListSessionsResponse
+	52, // 96: agentboard.v1.SessionService.Prompt:output_type -> agentboard.v1.PromptResponse
+	54, // 97: agentboard.v1.SessionService.CancelTurn:output_type -> agentboard.v1.CancelTurnResponse
+	80, // [80:98] is the sub-list for method output_type
+	62, // [62:80] is the sub-list for method input_type
+	62, // [62:62] is the sub-list for extension type_name
+	62, // [62:62] is the sub-list for extension extendee
+	0,  // [0:62] is the sub-list for field type_name
 }
 
 func init() { file_agentboard_v1_agentboard_proto_init() }

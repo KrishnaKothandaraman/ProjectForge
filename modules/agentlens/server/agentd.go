@@ -265,6 +265,9 @@ func toLimits(reported *pb.AccountLimits) []Limit {
 		if l.ResetTime != nil {
 			limit.ResetsAt = new(l.ResetTime.AsTime())
 		}
+		if l.ReadTime != nil { // agentd may be older.
+			limit.ReadAt = new(l.ReadTime.AsTime())
+		}
 		limits = append(limits, limit)
 	}
 	return limits

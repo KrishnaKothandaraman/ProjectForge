@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS events (
 	session_update INTEGER NOT NULL,
 	data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_limits (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	data TEXT NOT NULL
+);
 `
 
 type querier interface {

@@ -222,12 +222,16 @@ message AccountLimit {
   double used_percent = 2;
   // Unset when the harness does not say.
   google.protobuf.Timestamp reset_time = 3;
+  // When a process reported this limit. After reset_time, used_percent is about a
+  // period that is over.
+  google.protobuf.Timestamp read_time = 4;
 }
 
 message GetAccountLimitsRequest {}
 
 message GetAccountLimitsResponse {
-  // Empty from agentd's start until an agent's process reports them.
+  // The last known ones, also from before agentd started. Empty until an agent's
+  // process has ever reported them.
   AccountLimits limits = 1;
 }
 

@@ -57,7 +57,8 @@ type Step struct {
 type Limit struct {
 	Name        string     `json:"name"`
 	UsedPercent float64    `json:"usedPercent"`
-	ResetsAt    *time.Time `json:"resetsAt,omitempty"`
+	ResetsAt    *time.Time `json:"resetsAt,omitempty"` // Afterwards, UsedPercent is out of date.
+	ReadAt      *time.Time `json:"readAt,omitempty"`
 }
 
 // update is pushed to browsers. Only the fields of its type are set.

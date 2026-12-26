@@ -224,9 +224,10 @@ size that Claude Code gives for a compaction leaves out the system prompt.
 
 The usage limits belong to the one Claude account that all agents share. Each
 process asks for them with Claude Code's `get_usage` request, which costs nothing:
-when it starts, after every turn and once a minute during one. agentd keeps the
-latest answer in memory only, so they are unknown from its start until an agent's
-process starts, and do not change while no agent works. The same version of Claude
+when it starts, after every turn and once a minute during one. agentd saves
+the latest answer, so that it survives a restart. The numbers do not change while no
+agent works. Each limit therefore has the time it was read (`read_time`), and clients
+must not show its percentage as current once `reset_time` has passed. The same version of Claude
 Code has answered in two shapes: with the fields `five_hour`, `seven_day` and
 `model_scoped`, and with a list `limits`. agentd reads the fields first and takes
 what they lack from the list. After a process's first model call the answer has only
@@ -243,7 +244,7 @@ until they reset. Those are therefore only as fresh as the latest process start.
   one that the fewest others have. A picture of its own is deleted once replaced.
   The built-in ones are faces named EYES-MOUTH, and `chief` for the Administrator.
   On start, an agent whose built-in picture no longer exists gets a new one.
-- Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`
+- Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`, `account_limits`
 - Every change is written with its event in one transaction, so a client that
   reconnects with its last `sequence` misses nothing.
 - agentd runs as a systemd user unit. Stopping it stops its agents. On start,

@@ -883,8 +883,22 @@ func TestContextAndLimits(t *testing.T) {
 		return slices.Contains(seen, 43)
 	})
 	// 0 is what each fresh process reports.
-	if !slices.Equal(seen, []float64{0, 42, 0, 43}) {
+	if !slices.Equal(slices.Compact(seen), []float64{0, 42, 0, 43}) {
 		t.Errorf("limits in events = %v", seen)
+	}
+	// A new agentd still knows them, and when they were read.
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	e.stop()
+	db, err := store.Open(e.database())
+	e.check(err)
+	before, err := db.AccountLimits(e.ctx)
+	e.check(err)
+	e.check(db.Close())
+	e.serve()
+	resp, err := e.agents.GetAccountLimits(e.ctx, &pb.GetAccountLimitsRequest{})
+	e.check(err)
+	if got := resp.Limits; !proto.Equal(got, before) || got.Limits[0].UsedPercent != 43 || time.Since(got.Limits[0].ReadTime.AsTime()) > wait {
+		t.Errorf("limits after a restart = %v, want %v", got, before)
 	}
 
 	context(e.chief, "!compact", 0, 1_000_000)
@@ -896,7 +910,7 @@ func TestContextAndLimits(t *testing.T) {
 	}
 	resume()
 	context(e.chief, "", 9_000, 1_000_000)
-	_, err := e.sessions.NewSession(e.ctx, &pb.NewSessionRequest{AgentId: e.chief.Id})
+	_, err = e.sessions.NewSession(e.ctx, &pb.NewSessionRequest{AgentId: e.chief.Id})
 	e.check(err)
 	context(e.chief, "", 0, 1_000_000)
 	context(e.chief, "!context 100", 100, 1_000_000)
@@ -1194,11 +1208,18 @@ func TestRename(t *testing.T) {
 	if got := e.get(e.chief); !proto.Equal(got, want) {
 		t.Errorf("renamed = %v, want %v", got, want)
 	}
-	if now := e.lastSequence(); now != turns+1 {
-		t.Errorf("renaming caused %d events, want 1", now-turns)
-	}
 	if text := instructions(e.chief); !strings.Contains(text, `You are "Boss"`) {
 		t.Errorf("instructions = %s", text)
+	}
+	caused := 0
+	e.watch(&pb.WatchEventsRequest{AfterSequence: turns}, func(ev *pb.Event) bool {
+		if ev.GetMessageCreated() == nil && ev.GetAccountLimitsChanged() == nil {
+			caused++
+		}
+		return ev.GetMessageCreated() != nil // The prompt for the instructions.
+	})
+	if caused != 1 {
+		t.Errorf("renaming caused %d events, want 1", caused)
 	}
 
 	// A loaded agent learns the name once, with a message it gets anyway.

@@ -99,10 +99,15 @@ func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, h
 	return d, nil
 }
 
-// recover creates the root agent on first start and cleans up after a daemon
+// recover creates the root agent on first start, reads the last known limits and cleans up after a daemon
 // that did not shut down properly.
 func (d *Daemon) recover(ctx context.Context) error {
 	return d.write(ctx, func(tx *txn) error {
+		limits, err := tx.AccountLimits(ctx)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		d.limits = limits
 		agents, err := tx.Agents(ctx, false)
 		if err != nil {
 			return err
@@ -564,8 +569,8 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 			return tx.saveAgent(agent)
 		case harness.LimitsReported:
 			limits := mergeLimits(d.limits, e.Limits, time.Now())
-			if proto.Equal(d.limits, limits) {
-				return nil
+			if err := tx.PutAccountLimits(ctx, limits); err != nil {
+				return err
 			}
 			d.limits = limits
 			return tx.emit(&pb.Event{Kind: &pb.Event_AccountLimitsChanged{AccountLimitsChanged: limits}})
@@ -616,11 +621,14 @@ func (d *Daemon) apply(p *process, event harness.Event) error {
 	return err
 }
 
-// mergeLimits keeps what is known about limits that a new report leaves out,
+// mergeLimits notes when limits were reported. It keeps what is known about limits that a new report leaves out,
 // until they reset. After its first model call Claude Code no longer reports the
 // limits of single models.
 func mergeLimits(old, reported *pb.AccountLimits, now time.Time) *pb.AccountLimits {
-	merged := &pb.AccountLimits{Limits: slices.Clone(reported.GetLimits())}
+	merged := proto.CloneOf(reported)
+	for _, l := range merged.Limits {
+		l.ReadTime = timestamppb.New(now)
+	}
 	for _, l := range old.GetLimits() {
 		expired := l.ResetTime != nil && !l.ResetTime.AsTime().After(now)
 		if !expired && !slices.ContainsFunc(reported.GetLimits(), func(r *pb.AccountLimit) bool { return r.Name == l.Name }) {

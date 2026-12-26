@@ -610,9 +610,9 @@ func TestContextAndLimits(t *testing.T) {
 
 	resets := time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC)
 	reported := &pb.AccountLimits{Limits: []*pb.AccountLimit{
-		{Name: "5 hours", UsedPercent: 42.5, ResetTime: timestamppb.New(resets)}, {Name: "Weekly"}}}
+		{Name: "5 hours", UsedPercent: 42.5, ResetTime: timestamppb.New(resets), ReadTime: timestamppb.New(resets.Add(-time.Hour))}, {Name: "Weekly"}}}
 	e.agentd.add(&pb.Event{Kind: &pb.Event_AccountLimitsChanged{AccountLimitsChanged: reported}})
-	want := `[{"name":"5 hours","usedPercent":42.5,"resetsAt":"2026-12-26T20:00:00Z"},{"name":"Weekly","usedPercent":0}]`
+	want := `[{"name":"5 hours","usedPercent":42.5,"resetsAt":"2026-12-26T20:00:00Z","readAt":"2026-12-26T19:00:00Z"},{"name":"Weekly","usedPercent":0}]`
 	check := func(u update) {
 		t.Helper()
 		if got, _ := json.Marshal(u.Limits); string(got) != want || !u.Connected {
