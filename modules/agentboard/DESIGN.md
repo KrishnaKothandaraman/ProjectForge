@@ -159,10 +159,13 @@ schema; the app server is marked experimental.
 | Depth | 2 |
 | Agents running a turn at once | 8; further turns wait |
 | Budget per agent | $20, across all its sessions |
-| Auto-compact window | 100,000 tokens |
+| Auto-compact window | 200,000 tokens |
 
-- Claude Code rejects an auto-compact window under 100,000 tokens, so the 80,000
-  we wanted is not possible there.
+- Claude Code compacts well before the window is full: at 60,000 to 75,000 tokens
+  with a window of 100,000. That was too small. An agent working on an 80 KB web
+  app compacted 10 times in 33 minutes, until Claude Code gave up on the turn.
+  Windows under 100,000 are rejected.
+- `agentctl resume --context-window` changes an existing agent's window.
 - agentd adds up the cost itself, because the budget must cover restarts. At the
   limit it stops the agent with the reason "budget". The operator can resume it
   with a higher budget.

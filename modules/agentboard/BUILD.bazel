@@ -18,6 +18,7 @@ go_test(
         "//modules/agentboard/ctl",
         "//modules/agentboard/gen/agentboard/v1:agentboard",
         "//modules/agentboard/internal/fakeclaude",
+        "//modules/agentboard/store",
         "@org_golang_google_grpc//:go_default_library",
         "@org_golang_google_grpc//codes:go_default_library",
         "@org_golang_google_grpc//credentials/insecure:go_default_library",

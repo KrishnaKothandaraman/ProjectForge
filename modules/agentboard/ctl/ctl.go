@@ -39,7 +39,7 @@ Usage:
   agentctl attach AGENT            Follow an agent's output
   agentctl cancel AGENT            Interrupt the current turn
   agentctl stop [--grace DURATION] AGENT
-  agentctl resume [--budget USD] AGENT
+  agentctl resume [--budget USD] [--context-window TOKENS] AGENT
   agentctl delete AGENT
 
 MODEL is haiku for simple tasks, sonnet (the default) for most work, or opus for
@@ -423,6 +423,7 @@ func (c *client) stop(ctx context.Context, args []string) error {
 func (c *client) resume(ctx context.Context, args []string) error {
 	flags := newFlags("resume")
 	budget := flags.Float64("budget", 0, "")
+	window := flags.Int64("context-window", 0, "")
 	a, err := c.one(ctx, flags, args)
 	if err != nil {
 		return err
@@ -430,6 +431,9 @@ func (c *client) resume(ctx context.Context, args []string) error {
 	req := &pb.ResumeSessionRequest{SessionId: a.CurrentSessionId}
 	if *budget > 0 {
 		req.BudgetUsd = budget
+	}
+	if *window > 0 {
+		req.AutoCompactTokens = window
 	}
 	if _, err := c.sessions.ResumeSession(ctx, req); err != nil {
 		return err

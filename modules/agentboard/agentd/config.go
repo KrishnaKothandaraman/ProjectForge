@@ -64,7 +64,7 @@ func DefaultConfig() Config {
 		MaxDepth:          2,
 		MaxRunning:        8,
 		BudgetUSD:         20,
-		AutoCompactTokens: 100_000,
+		AutoCompactTokens: 200_000,
 		IdleTimeout:       Duration(10 * time.Minute),
 		Harnesses:         map[string]HarnessConfig{"claude": {Type: "claude"}},
 	}

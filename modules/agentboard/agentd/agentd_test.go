@@ -15,7 +15,7 @@ import (
 
 func TestLoadConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if cfg, err := LoadConfig(path); err != nil || cfg.MaxDepth != 2 || cfg.BudgetUSD != 20 || cfg.AutoCompactTokens != 100_000 {
+	if cfg, err := LoadConfig(path); err != nil || cfg.MaxDepth != 2 || cfg.BudgetUSD != 20 || cfg.AutoCompactTokens != 200_000 {
 		t.Errorf("defaults = %+v, %v", cfg, err)
 	}
 	load := func(text string) (Config, error) {

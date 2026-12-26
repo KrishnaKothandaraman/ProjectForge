@@ -107,18 +107,28 @@ func (d *Daemon) ResumeSession(ctx context.Context, req *pb.ResumeSessionRequest
 	if err := checkNotRunning(agent); err != nil {
 		return nil, err
 	}
-	if req.BudgetUsd != nil {
+	if req.BudgetUsd != nil || req.AutoCompactTokens != nil {
 		caller, err := d.caller(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if caller != nil {
-			return nil, status.Error(codes.PermissionDenied, "only the operator can change a budget")
+			return nil, status.Error(codes.PermissionDenied, "only the operator can change a budget or context window")
 		}
-		agent.Config.BudgetUsd = req.BudgetUsd
+		if req.BudgetUsd != nil {
+			agent.Config.BudgetUsd = req.BudgetUsd
+		}
 	}
 	if spent, budget := agent.Usage.GetCostUsd(), agent.Config.GetBudgetUsd(); spent >= budget {
 		return nil, status.Errorf(codes.FailedPrecondition, "%q has spent $%.2f of its $%.2f budget; the operator must raise it", agent.Name, spent, budget)
+	}
+	if req.AutoCompactTokens != nil {
+		agent.Config.AutoCompactTokens = req.AutoCompactTokens
+		// The window is fixed when a process starts, so start a new one.
+		if p := d.live[agent.Id]; p != nil {
+			delete(d.live, agent.Id)
+			d.unload(p)
+		}
 	}
 	err = d.write(ctx, func(tx *txn) error { return d.switchSession(tx, agent, session) })
 	d.pump()

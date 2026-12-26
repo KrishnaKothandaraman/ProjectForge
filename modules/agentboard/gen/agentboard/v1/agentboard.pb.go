@@ -2447,9 +2447,11 @@ type ResumeSessionRequest struct {
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// New budget for the agent, needed after it stopped for its budget.
 	// Operator only.
-	BudgetUsd     *float64 `protobuf:"fixed64,2,opt,name=budget_usd,json=budgetUsd,proto3,oneof" json:"budget_usd,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BudgetUsd *float64 `protobuf:"fixed64,2,opt,name=budget_usd,json=budgetUsd,proto3,oneof" json:"budget_usd,omitempty"`
+	// New auto-compact window for the agent. Operator only.
+	AutoCompactTokens *int64 `protobuf:"varint,3,opt,name=auto_compact_tokens,json=autoCompactTokens,proto3,oneof" json:"auto_compact_tokens,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ResumeSessionRequest) Reset() {
@@ -2492,6 +2494,13 @@ func (x *ResumeSessionRequest) GetSessionId() string {
 func (x *ResumeSessionRequest) GetBudgetUsd() float64 {
 	if x != nil && x.BudgetUsd != nil {
 		return *x.BudgetUsd
+	}
+	return 0
+}
+
+func (x *ResumeSessionRequest) GetAutoCompactTokens() int64 {
+	if x != nil && x.AutoCompactTokens != nil {
+		return *x.AutoCompactTokens
 	}
 	return 0
 }
@@ -3541,13 +3550,15 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\x11NewSessionRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"F\n" +
 	"\x12NewSessionResponse\x120\n" +
-	"\asession\x18\x01 \x01(\v2\x16.agentboard.v1.SessionR\asession\"h\n" +
+	"\asession\x18\x01 \x01(\v2\x16.agentboard.v1.SessionR\asession\"\xb5\x01\n" +
 	"\x14ResumeSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\"\n" +
 	"\n" +
-	"budget_usd\x18\x02 \x01(\x01H\x00R\tbudgetUsd\x88\x01\x01B\r\n" +
-	"\v_budget_usd\"I\n" +
+	"budget_usd\x18\x02 \x01(\x01H\x00R\tbudgetUsd\x88\x01\x01\x123\n" +
+	"\x13auto_compact_tokens\x18\x03 \x01(\x03H\x01R\x11autoCompactTokens\x88\x01\x01B\r\n" +
+	"\v_budget_usdB\x16\n" +
+	"\x14_auto_compact_tokens\"I\n" +
 	"\x15ResumeSessionResponse\x120\n" +
 	"\asession\x18\x01 \x01(\v2\x16.agentboard.v1.SessionR\asession\"l\n" +
 	"\x13ListSessionsRequest\x12\x19\n" +

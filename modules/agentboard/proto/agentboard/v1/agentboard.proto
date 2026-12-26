@@ -347,6 +347,8 @@ message ResumeSessionRequest {
   // New budget for the agent, needed after it stopped for its budget.
   // Operator only.
   optional double budget_usd = 2;
+  // New auto-compact window for the agent. Operator only.
+  optional int64 auto_compact_tokens = 3;
 }
 
 message ResumeSessionResponse {

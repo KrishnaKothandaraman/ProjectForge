@@ -23,6 +23,7 @@ import (
 	"projectforge/modules/agentboard/ctl"
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
 	"projectforge/modules/agentboard/internal/fakeclaude"
+	"projectforge/modules/agentboard/store"
 )
 
 // The test binary doubles as the fake Claude and as the agentctl that fake
@@ -234,6 +235,16 @@ func (e *env) watch(req *pb.WatchEventsRequest, ok func(*pb.Event) bool) []*pb.E
 			return events
 		}
 	}
+}
+
+// lastSequence is the newest event when it is called.
+func (e *env) lastSequence() int64 {
+	db, err := store.Open(e.database())
+	e.check(err)
+	defer db.Close()
+	n, err := db.LastSequence(e.ctx)
+	e.check(err)
+	return n
 }
 
 // untilMessage waits for a message with text in its first line.
@@ -592,6 +603,40 @@ func TestBudget(t *testing.T) {
 	}
 }
 
+func TestChangeContextWindow(t *testing.T) {
+	t.Parallel()
+	e := start(t)
+	args := func(prompt string) (window string) {
+		_, _, err := e.prompt(e.chief, prompt+"\n!sh tr '\\0' ' ' < /proc/$PPID/cmdline")
+		e.check(err)
+		e.watch(&pb.WatchEventsRequest{IncludeSessionUpdates: true}, func(ev *pb.Event) bool {
+			output := ev.GetSessionUpdate().GetToolCallUpdate().GetOutput()
+			if _, rest, ok := strings.Cut(output, "--autocompact "); ok {
+				window = strings.Fields(rest)[0]
+			}
+			return ev.Sequence >= e.lastSequence()
+		})
+		e.untilState(e.chief, pb.AgentState_AGENT_STATE_IDLE)
+		return window
+	}
+	if got := args("one"); got != "200000" {
+		t.Errorf("default window = %s", got)
+	}
+	req := &pb.ResumeSessionRequest{SessionId: e.chief.CurrentSessionId, AutoCompactTokens: new(int64(300_000))}
+	lead := e.spawn(e.as(e.chief), "Lead", nil)
+	_, err := e.sessions.ResumeSession(e.as(e.chief), &pb.ResumeSessionRequest{SessionId: lead.CurrentSessionId, AutoCompactTokens: req.AutoCompactTokens})
+	e.code(err, codes.PermissionDenied)
+	_, err = e.sessions.ResumeSession(e.ctx, req)
+	e.check(err)
+	// The loaded process is replaced, and the conversation continues.
+	if got := args("two"); got != "300000" {
+		t.Errorf("window = %s after the change", got)
+	}
+	if got := e.get(e.chief); got.CurrentSessionId != e.chief.CurrentSessionId || got.Config.GetBudgetUsd() != 20 {
+		t.Errorf("chief = %v", got)
+	}
+}
+
 func TestPromptReportsStoppedAgent(t *testing.T) {
 	t.Parallel()
 	e := start(t, func(c *agentd.Config) { c.MaxRunning = 1 })
@@ -857,7 +902,7 @@ func TestAgentctl(t *testing.T) {
 	run("[Bash] echo hi\nhello\n[turn ended: error oops]", "prompt", "Fleet Chief", "!sh echo hi\n!say hello\n!error oops")
 	run("", "cancel", "Fleet Chief")
 	run("Stopped 2 agent(s)", "stop", "Project X Lead", "--grace", "1s")
-	run("Resumed", "resume", "--budget", "9", "Project X Lead")
+	run("Resumed", "resume", "--budget", "9", "--context-window", "250000", "Project X Lead")
 	run("Deleted 2 agent(s)", "delete", "Project X Lead")
 
 	fail(2, "Usage")
