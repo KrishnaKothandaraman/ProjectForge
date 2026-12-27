@@ -2,19 +2,25 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	pb "projectforge/modules/agentboard/gen/agentboard/v1"
+	"projectforge/modules/agentlens/store"
 )
 
 const (
@@ -60,35 +66,74 @@ func servePicture(w http.ResponseWriter, r *http.Request, id, mediaType string, 
 	http.ServeContent(w, r, "", time.Time{}, content)
 }
 
-// readPicture returns the request body. If it can't be a picture, it answers the
+// readPicture returns the image in the request body. If there is none, it answers the
 // request and returns false.
-func readPicture(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+func readPicture(w http.ResponseWriter, r *http.Request) (p store.Picture, ok bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPictureSize))
 	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 		respondError(w, http.StatusBadRequest, "a picture can have at most 2 MB")
-		return nil, false
+		return p, false
 	}
 	if err != nil || len(data) == 0 {
 		respondError(w, http.StatusBadRequest, "send the image as the request body")
-		return nil, false
+		return p, false
 	}
-	return data, true
+	mediaType := http.DetectContentType(data)
+	if !slices.Contains(pictureTypes, mediaType) {
+		respondError(w, http.StatusBadRequest, "a picture must be a PNG, JPEG, GIF or WebP image")
+		return p, false
+	}
+	hash := sha256.Sum256(data)
+	return store.Picture{ID: hex.EncodeToString(hash[:8]), Type: mediaType, Data: data}, true
 }
 
-// putPicture goes through agentd, like agentctl picture, so that the latest change
-// wins. The profile gets its copy from there.
+// putPicture changes an agent's picture to the face in the query or else the image in
+// the body. Agents say who they are in the query, and may change only their own.
 func (s *Server) putPicture(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, query := r.PathValue("id"), r.URL.Query()
+	if query.Get("agent") != id && !byOperator(r) {
+		respondError(w, http.StatusForbidden, "you can change only your own picture, with ?agent=$AGENTD_AGENT_ID")
+		return
+	}
 	if !s.isKnown(id) {
 		respondError(w, http.StatusNotFound, "unknown agent")
 		return
 	}
-	data, ok := readPicture(w, r)
-	if !ok {
+	picture, ok := faces()[strings.ToLower(query.Get("face"))]
+	if !ok && query.Has("face") {
+		respondError(w, http.StatusBadRequest, fmt.Sprintf("there is no face %q; choose EYES-MOUTH, such as shades-grin. Eyes: %s. Mouths: %s", query.Get("face"), faceEyes, faceMouths))
 		return
 	}
-	resp, err := s.agents.SetPicture(r.Context(), &pb.SetPictureRequest{AgentId: id, Picture: &pb.SetPictureRequest_Data{Data: data}})
-	s.respondAgent(w, resp.GetAgent(), err)
+	if !ok {
+		if picture, ok = readPicture(w, r); !ok {
+			return
+		}
+	}
+	if err := s.setPicture(r.Context(), id, picture); err != nil {
+		respondProfileError(w, err)
+		return
+	}
+	s.respondKnown(w, id)
+}
+
+// setPicture stores and publishes under one lock, so that browsers get changes in the
+// order in which they were stored.
+func (s *Server) setPicture(ctx context.Context, agentID string, p store.Picture) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.ensureProfile(ctx, agentID); err != nil {
+		return err
+	}
+	if err := s.store.SetPicture(ctx, agentID, p); err != nil {
+		return err
+	}
+	for i := range s.known {
+		if s.known[i].ID == agentID {
+			s.known[i].Picture = pictureURL(agentID, p.ID)
+		}
+	}
+	s.publish(update{Type: "agents", Agents: s.known})
+	return nil
 }
 
 func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +181,10 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		s.respondAgent(w, changed, nil)
 		return
 	}
+	s.respondKnown(w, id)
+}
+
+func (s *Server) respondKnown(w http.ResponseWriter, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.known {

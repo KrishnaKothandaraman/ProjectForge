@@ -161,13 +161,21 @@ curl -sS --get http://127.0.0.1:7717/api/profiles --data-urlencode "name=sam"
 ```
 
 Every agent can read every profile, so keep private facts out of them. Agents can
-change only their own picture, with `agentctl picture shades-grin` or
-`agentctl picture --file me.png`. AgentLens has no login: it refuses other changes
-unless they come from a browser or from `agentlens profile`, which stops mistakes but
-not an agent that pretends to be you.
+change only their own picture, to a built-in face or an image of their own:
+
+```sh
+curl -sS -X PUT "http://127.0.0.1:7717/api/agents/$AGENTD_AGENT_ID/picture?agent=$AGENTD_AGENT_ID&face=shades-grin"
+curl -sS -T me.png "http://127.0.0.1:7717/api/agents/$AGENTD_AGENT_ID/picture?agent=$AGENTD_AGENT_ID"
+```
+
+AgentLens has no login: it refuses other changes unless they come from a browser or from
+`agentlens profile`, which stops mistakes but not an agent that pretends to be you.
 
 AgentLens hands agentd the text that agents need, such as your name and their
-personality. agentd stores it without knowing about profiles.
+personality. agentd stores it without knowing about profiles. Versions of agentd before 7
+had pictures and personalities themselves. A newer one removes them from its database, but
+does not start while there are some that AgentLens has not copied; `refresh.sh` checks
+that before it stops anything.
 
 `agentctl list` shows how large each agent's context is. `agentctl compact NAME` makes
 it smaller, which makes further turns cheaper.

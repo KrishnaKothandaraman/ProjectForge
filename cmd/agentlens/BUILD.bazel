@@ -5,11 +5,13 @@ go_library(
     srcs = [
         "main.go",
         "profile.go",
+        "saved.go",
     ],
     importpath = "projectforge/cmd/agentlens",
     visibility = ["//visibility:private"],
     deps = [
         "//modules/agentboard/gen/agentboard/v1:agentboard",
+        "//modules/agentboard/store",
         "//modules/agentlens/server",
         "//modules/agentlens/store",
         "//modules/todos",
@@ -27,7 +29,13 @@ go_binary(
 
 go_test(
     name = "agentlens_test",
-    srcs = ["profile_test.go"],
+    srcs = [
+        "profile_test.go",
+        "saved_test.go",
+    ],
     embed = [":agentlens_lib"],
-    deps = ["//modules/agentlens/server"],
+    deps = [
+        "//modules/agentlens/server",
+        "//modules/agentlens/store",
+    ],
 )

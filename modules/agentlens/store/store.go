@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -123,7 +122,7 @@ var upgrades = []string{
 	`CREATE TABLE unsubscribed (conversation TEXT NOT NULL, agent_id TEXT NOT NULL, PRIMARY KEY (conversation, agent_id));
 	UPDATE channels SET introduced = (SELECT COALESCE(MAX(number), 0) FROM messages);`,
 	// Profiles of the user, whose agent_id is empty, and of agents. call_names is a
-	// JSON list. The user's picture moves here; agents' come from agentd.
+	// JSON list. The user's picture moves here; agents' came from agentd at first.
 	`CREATE TABLE profiles (agent_id TEXT PRIMARY KEY, tag TEXT NOT NULL, name TEXT NOT NULL, call_names TEXT NOT NULL,
 		description TEXT NOT NULL, personality TEXT NOT NULL,
 		picture_id TEXT NOT NULL DEFAULT '', picture_type TEXT NOT NULL DEFAULT '', picture BLOB);
@@ -155,7 +154,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dsn := fileURL(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

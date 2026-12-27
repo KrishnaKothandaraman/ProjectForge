@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -108,33 +106,30 @@ func equalProfiles(a, b Profile) bool {
 }
 
 func TestAgentProfiles(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fox.png")
-	if err := os.WriteFile(path, []byte("fox"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	picture := &pb.Picture{Id: "p_1", Type: "image/png", Path: path}
 	created := time.Date(2026, 3, 4, 12, 0, 0, 0, time.Local)
 	agentd := newFakeAgentd()
 	agentd.agents = []*pb.Agent{
-		{Id: "a_fox", CreateTime: timestamppb.New(created), Name: "Fox", Description: "hunts", Personality: "Dry wit", Picture: picture},
-		{Id: "a_done", Name: "Wolf", Personality: "Calm", ExtraInstructions: new(instructions(Agent{Personality: "Calm"}))},
-		{Id: "a_gone", Name: "Bear", Personality: "Loud", Picture: picture, DeleteTime: timestamppb.Now()},
+		{Id: "a_fox", CreateTime: timestamppb.New(created), Name: "Fox", Description: "hunts"},
+		{Id: "a_done", Name: "Wolf", ExtraInstructions: new("")},
+		{Id: "a_gone", Name: "Bear", DeleteTime: timestamppb.Now()},
 	}
 	e := startWith(t, agentd)
 	e.sent("what is not there yet", func(extra map[string]string, _ string) bool {
 		_, chief := extra["a_chief"]
-		return chief && strings.HasSuffix(extra["a_fox"], ":\nDry wit") && len(extra) == 2
+		_, fox := extra["a_fox"]
+		return chief && fox && len(extra) == 2
 	})
-	for id, personality := range map[string]string{"a_fox": "Dry wit", "a_gone": "Loud"} {
+	for _, id := range []string{"a_fox", "a_done", "a_gone"} {
 		p, err := e.store.Profile(context.Background(), id)
-		if err != nil || p.Personality != personality || p.PictureID != "p_1" {
-			t.Errorf("%s = %+v, %v", id, p, err)
-		}
-		if code, data := e.request("GET", "/api/agents/"+id+"/picture", ""); code != 200 || data != "fox" {
-			t.Errorf("picture of %s = %d %s", id, code, data)
+		if err != nil || p.PictureID == "" {
+			t.Fatalf("%s = %+v, %v", id, p, err)
 		}
 	}
-	want := Profile{ID: "a_fox", Kind: "agent", Tag: "Fox", Name: "Fox", CallNames: []string{}, Description: "hunts", Personality: "Dry wit", BirthDate: "2026-03-04", Picture: e.url + "/api/agents/a_fox/picture?v=p_1"}
+	if code, data := e.request("GET", "/api/agents/a_fox/picture", ""); code != 200 || !strings.HasPrefix(data, "\x89PNG") {
+		t.Errorf("picture = %d, %d bytes", code, len(data))
+	}
+	fox, _ := e.store.Profile(context.Background(), "a_fox")
+	want := Profile{ID: "a_fox", Kind: "agent", Tag: "Fox", Name: "Fox", CallNames: []string{}, Description: "hunts", BirthDate: "2026-03-04", Picture: e.url + "/api/agents/a_fox/picture?v=" + fox.PictureID}
 	if found := e.find("fox"); len(found) != 1 || !equalProfiles(found[0], want) {
 		t.Errorf("fox = %+v", found)
 	}
@@ -163,16 +158,10 @@ func TestAgentProfiles(t *testing.T) {
 		t.Errorf("without a date = %s", data)
 	}
 
-	// agentd's old copy does not come back, but a new picture does.
-	if err := os.WriteFile(path, []byte("new fox"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_fox", Name: "Fox", Personality: "Dry wit",
-		Picture: &pb.Picture{Id: "p_2", Type: "image/png", Path: path}}}})
-	e.until("the new picture", func() bool { _, data := e.request("GET", "/api/agents/a_fox/picture", ""); return data == "new fox" })
-	if found := e.find("foxy"); len(found) != 1 || found[0].Personality != "Warm" {
-		t.Errorf("after an event = %+v", found)
-	}
+	// What agentd says about an agent leaves its profile alone.
+	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_fox", CreateTime: timestamppb.New(created), Name: "Red Fox"}}})
+	want.Tag, want.BirthDate = "Red Fox", "2026-03-04"
+	e.until("the new name", func() bool { found := e.find("foxy"); return len(found) == 1 && equalProfiles(found[0], want) })
 	// A new agent gets instructions, one that has some keeps them.
 	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_other", Name: "Other", ExtraInstructions: new("theirs")}}})
 	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_new", Name: "New"}}})
@@ -181,19 +170,6 @@ func TestAgentProfiles(t *testing.T) {
 		_, other := extra["a_other"]
 		return isNew && !other
 	})
-
-	// What cannot be copied stays in use from agentd, which keeps its instructions.
-	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_bad", Name: "Bad", Personality: "Odd",
-		Picture: &pb.Picture{Id: "p_3", Type: "image/png", Path: filepath.Dir(path)}}}})
-	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_last", Name: "Last"}}})
-	e.sent("the last agent", func(extra map[string]string, _ string) bool {
-		_, last := extra["a_last"]
-		_, bad := extra["a_bad"]
-		return last && !bad
-	})
-	if found := e.find("bad"); len(found) != 1 || found[0].Personality != "Odd" {
-		t.Errorf("bad = %+v", found)
-	}
 }
 
 func TestBirthday(t *testing.T) {

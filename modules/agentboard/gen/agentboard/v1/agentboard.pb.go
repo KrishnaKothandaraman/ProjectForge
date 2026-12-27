@@ -401,10 +401,6 @@ type Agent struct {
 	CreateTime       *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	LastActiveTime   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_active_time,json=lastActiveTime,proto3" json:"last_active_time,omitempty"`
 	DeleteTime       *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=delete_time,json=deleteTime,proto3" json:"delete_time,omitempty"`
-	// How the agent behaves and writes, as part of its instructions. May be empty.
-	Personality string `protobuf:"bytes,14,opt,name=personality,proto3" json:"personality,omitempty"`
-	// Always set: every agent gets a built-in picture until it has its own.
-	Picture *Picture `protobuf:"bytes,15,opt,name=picture,proto3" json:"picture,omitempty"`
 	// Tokens in the current session's context at its last model call, cached ones
 	// included. After a compaction, the harness's estimate. 0 while unknown, such as
 	// before the first call.
@@ -422,8 +418,7 @@ type Agent struct {
 	// by itself.
 	Compaction *CompactionStatus `protobuf:"bytes,20,opt,name=compaction,proto3" json:"compaction,omitempty"`
 	// More instructions for this agent from a program on top of agentd, which does not
-	// read them. They follow config.system_prompt and the shared ones. Once set, even
-	// if empty, personality is no longer part of the instructions.
+	// read them. They follow config.system_prompt and the shared ones.
 	ExtraInstructions *string `protobuf:"bytes,21,opt,name=extra_instructions,json=extraInstructions,proto3,oneof" json:"extra_instructions,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -550,20 +545,6 @@ func (x *Agent) GetDeleteTime() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *Agent) GetPersonality() string {
-	if x != nil {
-		return x.Personality
-	}
-	return ""
-}
-
-func (x *Agent) GetPicture() *Picture {
-	if x != nil {
-		return x.Picture
-	}
-	return nil
-}
-
 func (x *Agent) GetContextTokens() int64 {
 	if x != nil {
 		return x.ContextTokens
@@ -661,78 +642,6 @@ func (x *CompactionStatus) GetSince() *timestamppb.Timestamp {
 	return nil
 }
 
-type Picture struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Changes whenever the image does.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// Name of the built-in picture. Empty for an agent's own image.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// image/png, image/jpeg, image/gif or image/webp.
-	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
-	// Absolute path of the file. Clients on this machine read it from there.
-	Path          string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Picture) Reset() {
-	*x = Picture{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Picture) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Picture) ProtoMessage() {}
-
-func (x *Picture) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Picture.ProtoReflect.Descriptor instead.
-func (*Picture) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *Picture) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *Picture) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *Picture) GetType() string {
-	if x != nil {
-		return x.Type
-	}
-	return ""
-}
-
-func (x *Picture) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
 // Unset fields take the daemon's configured defaults.
 type AgentConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -753,7 +662,7 @@ type AgentConfig struct {
 
 func (x *AgentConfig) Reset() {
 	*x = AgentConfig{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[3]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -765,7 +674,7 @@ func (x *AgentConfig) String() string {
 func (*AgentConfig) ProtoMessage() {}
 
 func (x *AgentConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[3]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -778,7 +687,7 @@ func (x *AgentConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentConfig.ProtoReflect.Descriptor instead.
 func (*AgentConfig) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{3}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *AgentConfig) GetHarness() string {
@@ -836,7 +745,7 @@ type Usage struct {
 
 func (x *Usage) Reset() {
 	*x = Usage{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[4]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -848,7 +757,7 @@ func (x *Usage) String() string {
 func (*Usage) ProtoMessage() {}
 
 func (x *Usage) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[4]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -861,7 +770,7 @@ func (x *Usage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Usage.ProtoReflect.Descriptor instead.
 func (*Usage) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{4}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Usage) GetInputTokens() int64 {
@@ -901,7 +810,7 @@ type CompactAgentRequest struct {
 
 func (x *CompactAgentRequest) Reset() {
 	*x = CompactAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[5]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -913,7 +822,7 @@ func (x *CompactAgentRequest) String() string {
 func (*CompactAgentRequest) ProtoMessage() {}
 
 func (x *CompactAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[5]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -926,7 +835,7 @@ func (x *CompactAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactAgentRequest.ProtoReflect.Descriptor instead.
 func (*CompactAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{5}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CompactAgentRequest) GetAgentId() string {
@@ -949,7 +858,7 @@ type CompactAgentResponse struct {
 
 func (x *CompactAgentResponse) Reset() {
 	*x = CompactAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[6]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -961,7 +870,7 @@ func (x *CompactAgentResponse) String() string {
 func (*CompactAgentResponse) ProtoMessage() {}
 
 func (x *CompactAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[6]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -974,7 +883,7 @@ func (x *CompactAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactAgentResponse.ProtoReflect.Descriptor instead.
 func (*CompactAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{6}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CompactAgentResponse) GetQueued() bool {
@@ -1015,7 +924,7 @@ type SpawnAgentRequest struct {
 
 func (x *SpawnAgentRequest) Reset() {
 	*x = SpawnAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[7]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1027,7 +936,7 @@ func (x *SpawnAgentRequest) String() string {
 func (*SpawnAgentRequest) ProtoMessage() {}
 
 func (x *SpawnAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[7]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1040,7 +949,7 @@ func (x *SpawnAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnAgentRequest.ProtoReflect.Descriptor instead.
 func (*SpawnAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{7}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SpawnAgentRequest) GetName() string {
@@ -1089,7 +998,7 @@ type SpawnAgentResponse struct {
 
 func (x *SpawnAgentResponse) Reset() {
 	*x = SpawnAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[8]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1101,7 +1010,7 @@ func (x *SpawnAgentResponse) String() string {
 func (*SpawnAgentResponse) ProtoMessage() {}
 
 func (x *SpawnAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[8]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1114,7 +1023,7 @@ func (x *SpawnAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnAgentResponse.ProtoReflect.Descriptor instead.
 func (*SpawnAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{8}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SpawnAgentResponse) GetAgent() *Agent {
@@ -1140,7 +1049,7 @@ type GetAgentRequest struct {
 
 func (x *GetAgentRequest) Reset() {
 	*x = GetAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[9]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1152,7 +1061,7 @@ func (x *GetAgentRequest) String() string {
 func (*GetAgentRequest) ProtoMessage() {}
 
 func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[9]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1165,7 +1074,7 @@ func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{9}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetAgentRequest) GetAgentId() string {
@@ -1184,7 +1093,7 @@ type GetAgentResponse struct {
 
 func (x *GetAgentResponse) Reset() {
 	*x = GetAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[10]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1105,7 @@ func (x *GetAgentResponse) String() string {
 func (*GetAgentResponse) ProtoMessage() {}
 
 func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[10]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1118,7 @@ func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentResponse.ProtoReflect.Descriptor instead.
 func (*GetAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{10}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetAgentResponse) GetAgent() *Agent {
@@ -1234,7 +1143,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[11]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1246,7 +1155,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[11]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1259,7 +1168,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{11}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListAgentsRequest) GetFilter() string {
@@ -1299,7 +1208,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[12]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1311,7 +1220,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[12]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1324,7 +1233,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{12}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListAgentsResponse) GetAgents() []*Agent {
@@ -1346,7 +1255,7 @@ type StopAgentRequest struct {
 
 func (x *StopAgentRequest) Reset() {
 	*x = StopAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[13]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1358,7 +1267,7 @@ func (x *StopAgentRequest) String() string {
 func (*StopAgentRequest) ProtoMessage() {}
 
 func (x *StopAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[13]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1371,7 +1280,7 @@ func (x *StopAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopAgentRequest.ProtoReflect.Descriptor instead.
 func (*StopAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{13}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StopAgentRequest) GetAgentId() string {
@@ -1405,7 +1314,7 @@ type StopAgentResponse struct {
 
 func (x *StopAgentResponse) Reset() {
 	*x = StopAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[14]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1417,7 +1326,7 @@ func (x *StopAgentResponse) String() string {
 func (*StopAgentResponse) ProtoMessage() {}
 
 func (x *StopAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[14]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1430,7 +1339,7 @@ func (x *StopAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopAgentResponse.ProtoReflect.Descriptor instead.
 func (*StopAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{14}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StopAgentResponse) GetStoppedAgentIds() []string {
@@ -1449,7 +1358,7 @@ type DeleteAgentRequest struct {
 
 func (x *DeleteAgentRequest) Reset() {
 	*x = DeleteAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[15]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1461,7 +1370,7 @@ func (x *DeleteAgentRequest) String() string {
 func (*DeleteAgentRequest) ProtoMessage() {}
 
 func (x *DeleteAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[15]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1474,7 +1383,7 @@ func (x *DeleteAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAgentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{15}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DeleteAgentRequest) GetAgentId() string {
@@ -1493,7 +1402,7 @@ type DeleteAgentResponse struct {
 
 func (x *DeleteAgentResponse) Reset() {
 	*x = DeleteAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[16]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1505,7 +1414,7 @@ func (x *DeleteAgentResponse) String() string {
 func (*DeleteAgentResponse) ProtoMessage() {}
 
 func (x *DeleteAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[16]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1518,7 +1427,7 @@ func (x *DeleteAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAgentResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{16}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DeleteAgentResponse) GetDeletedAgentIds() []string {
@@ -1538,7 +1447,7 @@ type AccountLimits struct {
 
 func (x *AccountLimits) Reset() {
 	*x = AccountLimits{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[17]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1550,7 +1459,7 @@ func (x *AccountLimits) String() string {
 func (*AccountLimits) ProtoMessage() {}
 
 func (x *AccountLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[17]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1563,7 +1472,7 @@ func (x *AccountLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountLimits.ProtoReflect.Descriptor instead.
 func (*AccountLimits) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{17}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AccountLimits) GetLimits() []*AccountLimit {
@@ -1589,7 +1498,7 @@ type AccountLimit struct {
 
 func (x *AccountLimit) Reset() {
 	*x = AccountLimit{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[18]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1601,7 +1510,7 @@ func (x *AccountLimit) String() string {
 func (*AccountLimit) ProtoMessage() {}
 
 func (x *AccountLimit) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[18]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1614,7 +1523,7 @@ func (x *AccountLimit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountLimit.ProtoReflect.Descriptor instead.
 func (*AccountLimit) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{18}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AccountLimit) GetName() string {
@@ -1653,7 +1562,7 @@ type GetAccountLimitsRequest struct {
 
 func (x *GetAccountLimitsRequest) Reset() {
 	*x = GetAccountLimitsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[19]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1665,7 +1574,7 @@ func (x *GetAccountLimitsRequest) String() string {
 func (*GetAccountLimitsRequest) ProtoMessage() {}
 
 func (x *GetAccountLimitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[19]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1678,7 +1587,7 @@ func (x *GetAccountLimitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountLimitsRequest.ProtoReflect.Descriptor instead.
 func (*GetAccountLimitsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{19}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{18}
 }
 
 type GetAccountLimitsResponse struct {
@@ -1692,7 +1601,7 @@ type GetAccountLimitsResponse struct {
 
 func (x *GetAccountLimitsResponse) Reset() {
 	*x = GetAccountLimitsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[20]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1704,7 +1613,7 @@ func (x *GetAccountLimitsResponse) String() string {
 func (*GetAccountLimitsResponse) ProtoMessage() {}
 
 func (x *GetAccountLimitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[20]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1717,7 +1626,7 @@ func (x *GetAccountLimitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountLimitsResponse.ProtoReflect.Descriptor instead.
 func (*GetAccountLimitsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{20}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetAccountLimitsResponse) GetLimits() *AccountLimits {
@@ -1730,9 +1639,6 @@ func (x *GetAccountLimitsResponse) GetLimits() *AccountLimits {
 type UpdateAgentRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	// At most 10,000 characters. Empty removes the personality, unset keeps it. A
-	// running turn finishes with the old one.
-	Personality *string `protobuf:"bytes,2,opt,name=personality,proto3,oneof" json:"personality,omitempty"`
 	// Only the operator may change it. A running turn is not interrupted. Raising
 	// it above what the agent has spent resumes one that was stopped for its budget.
 	// At or below that, the agent stops as soon as it is idle.
@@ -1754,7 +1660,7 @@ type UpdateAgentRequest struct {
 
 func (x *UpdateAgentRequest) Reset() {
 	*x = UpdateAgentRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[21]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +1672,7 @@ func (x *UpdateAgentRequest) String() string {
 func (*UpdateAgentRequest) ProtoMessage() {}
 
 func (x *UpdateAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[21]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,19 +1685,12 @@ func (x *UpdateAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{21}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateAgentRequest) GetAgentId() string {
 	if x != nil {
 		return x.AgentId
-	}
-	return ""
-}
-
-func (x *UpdateAgentRequest) GetPersonality() string {
-	if x != nil && x.Personality != nil {
-		return *x.Personality
 	}
 	return ""
 }
@@ -1834,7 +1733,7 @@ type SetSharedInstructionsRequest struct {
 
 func (x *SetSharedInstructionsRequest) Reset() {
 	*x = SetSharedInstructionsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[22]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1846,7 +1745,7 @@ func (x *SetSharedInstructionsRequest) String() string {
 func (*SetSharedInstructionsRequest) ProtoMessage() {}
 
 func (x *SetSharedInstructionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[22]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1859,7 +1758,7 @@ func (x *SetSharedInstructionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSharedInstructionsRequest.ProtoReflect.Descriptor instead.
 func (*SetSharedInstructionsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{22}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SetSharedInstructionsRequest) GetText() string {
@@ -1877,7 +1776,7 @@ type SetSharedInstructionsResponse struct {
 
 func (x *SetSharedInstructionsResponse) Reset() {
 	*x = SetSharedInstructionsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[23]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1889,7 +1788,7 @@ func (x *SetSharedInstructionsResponse) String() string {
 func (*SetSharedInstructionsResponse) ProtoMessage() {}
 
 func (x *SetSharedInstructionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[23]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1902,7 +1801,7 @@ func (x *SetSharedInstructionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSharedInstructionsResponse.ProtoReflect.Descriptor instead.
 func (*SetSharedInstructionsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{23}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{22}
 }
 
 type UpdateAgentResponse struct {
@@ -1914,7 +1813,7 @@ type UpdateAgentResponse struct {
 
 func (x *UpdateAgentResponse) Reset() {
 	*x = UpdateAgentResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[24]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1926,7 +1825,7 @@ func (x *UpdateAgentResponse) String() string {
 func (*UpdateAgentResponse) ProtoMessage() {}
 
 func (x *UpdateAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[24]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1939,146 +1838,10 @@ func (x *UpdateAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{24}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateAgentResponse) GetAgent() *Agent {
-	if x != nil {
-		return x.Agent
-	}
-	return nil
-}
-
-type SetPictureRequest struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	// Types that are valid to be assigned to Picture:
-	//
-	//	*SetPictureRequest_Name
-	//	*SetPictureRequest_Data
-	Picture       isSetPictureRequest_Picture `protobuf_oneof:"picture"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SetPictureRequest) Reset() {
-	*x = SetPictureRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[25]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SetPictureRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SetPictureRequest) ProtoMessage() {}
-
-func (x *SetPictureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[25]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SetPictureRequest.ProtoReflect.Descriptor instead.
-func (*SetPictureRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{25}
-}
-
-func (x *SetPictureRequest) GetAgentId() string {
-	if x != nil {
-		return x.AgentId
-	}
-	return ""
-}
-
-func (x *SetPictureRequest) GetPicture() isSetPictureRequest_Picture {
-	if x != nil {
-		return x.Picture
-	}
-	return nil
-}
-
-func (x *SetPictureRequest) GetName() string {
-	if x != nil {
-		if x, ok := x.Picture.(*SetPictureRequest_Name); ok {
-			return x.Name
-		}
-	}
-	return ""
-}
-
-func (x *SetPictureRequest) GetData() []byte {
-	if x != nil {
-		if x, ok := x.Picture.(*SetPictureRequest_Data); ok {
-			return x.Data
-		}
-	}
-	return nil
-}
-
-type isSetPictureRequest_Picture interface {
-	isSetPictureRequest_Picture()
-}
-
-type SetPictureRequest_Name struct {
-	// A built-in picture, such as "shades-grin".
-	Name string `protobuf:"bytes,2,opt,name=name,proto3,oneof"`
-}
-
-type SetPictureRequest_Data struct {
-	// A PNG, JPEG, GIF or WebP file of up to 2 MB.
-	Data []byte `protobuf:"bytes,3,opt,name=data,proto3,oneof"`
-}
-
-func (*SetPictureRequest_Name) isSetPictureRequest_Picture() {}
-
-func (*SetPictureRequest_Data) isSetPictureRequest_Picture() {}
-
-type SetPictureResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Agent         *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SetPictureResponse) Reset() {
-	*x = SetPictureResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[26]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SetPictureResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SetPictureResponse) ProtoMessage() {}
-
-func (x *SetPictureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[26]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SetPictureResponse.ProtoReflect.Descriptor instead.
-func (*SetPictureResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *SetPictureResponse) GetAgent() *Agent {
 	if x != nil {
 		return x.Agent
 	}
@@ -2098,7 +1861,7 @@ type Participant struct {
 
 func (x *Participant) Reset() {
 	*x = Participant{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[27]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +1873,7 @@ func (x *Participant) String() string {
 func (*Participant) ProtoMessage() {}
 
 func (x *Participant) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[27]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,7 +1886,7 @@ func (x *Participant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Participant.ProtoReflect.Descriptor instead.
 func (*Participant) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{27}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Participant) GetKind() isParticipant_Kind {
@@ -2195,7 +1958,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[28]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2207,7 +1970,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[28]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2220,7 +1983,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{28}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Message) GetId() string {
@@ -2311,7 +2074,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[29]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2323,7 +2086,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[29]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2336,7 +2099,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{29}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Attachment) GetId() string {
@@ -2386,7 +2149,7 @@ type Delivery struct {
 
 func (x *Delivery) Reset() {
 	*x = Delivery{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[30]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2398,7 +2161,7 @@ func (x *Delivery) String() string {
 func (*Delivery) ProtoMessage() {}
 
 func (x *Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[30]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2411,7 +2174,7 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{30}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Delivery) GetAgentId() string {
@@ -2461,7 +2224,7 @@ type SendMessageRequest struct {
 
 func (x *SendMessageRequest) Reset() {
 	*x = SendMessageRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[31]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2473,7 +2236,7 @@ func (x *SendMessageRequest) String() string {
 func (*SendMessageRequest) ProtoMessage() {}
 
 func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[31]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2486,7 +2249,7 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{31}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SendMessageRequest) GetRecipientAgentIds() []string {
@@ -2547,7 +2310,7 @@ type SendMessageResponse struct {
 
 func (x *SendMessageResponse) Reset() {
 	*x = SendMessageResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[32]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2559,7 +2322,7 @@ func (x *SendMessageResponse) String() string {
 func (*SendMessageResponse) ProtoMessage() {}
 
 func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[32]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2572,7 +2335,7 @@ func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendMessageResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{32}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SendMessageResponse) GetMessage() *Message {
@@ -2595,7 +2358,7 @@ type ReplyMessageRequest struct {
 
 func (x *ReplyMessageRequest) Reset() {
 	*x = ReplyMessageRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[33]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2607,7 +2370,7 @@ func (x *ReplyMessageRequest) String() string {
 func (*ReplyMessageRequest) ProtoMessage() {}
 
 func (x *ReplyMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[33]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2620,7 +2383,7 @@ func (x *ReplyMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplyMessageRequest.ProtoReflect.Descriptor instead.
 func (*ReplyMessageRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{33}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ReplyMessageRequest) GetMessageId() string {
@@ -2660,7 +2423,7 @@ type ReplyMessageResponse struct {
 
 func (x *ReplyMessageResponse) Reset() {
 	*x = ReplyMessageResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[34]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2672,7 +2435,7 @@ func (x *ReplyMessageResponse) String() string {
 func (*ReplyMessageResponse) ProtoMessage() {}
 
 func (x *ReplyMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[34]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2685,7 +2448,7 @@ func (x *ReplyMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplyMessageResponse.ProtoReflect.Descriptor instead.
 func (*ReplyMessageResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{34}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ReplyMessageResponse) GetMessage() *Message {
@@ -2704,7 +2467,7 @@ type GetMessageRequest struct {
 
 func (x *GetMessageRequest) Reset() {
 	*x = GetMessageRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[35]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2716,7 +2479,7 @@ func (x *GetMessageRequest) String() string {
 func (*GetMessageRequest) ProtoMessage() {}
 
 func (x *GetMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[35]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2729,7 +2492,7 @@ func (x *GetMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessageRequest.ProtoReflect.Descriptor instead.
 func (*GetMessageRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{35}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetMessageRequest) GetMessageId() string {
@@ -2748,7 +2511,7 @@ type GetMessageResponse struct {
 
 func (x *GetMessageResponse) Reset() {
 	*x = GetMessageResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[36]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2760,7 +2523,7 @@ func (x *GetMessageResponse) String() string {
 func (*GetMessageResponse) ProtoMessage() {}
 
 func (x *GetMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[36]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2773,7 +2536,7 @@ func (x *GetMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessageResponse.ProtoReflect.Descriptor instead.
 func (*GetMessageResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{36}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetMessageResponse) GetMessage() *Message {
@@ -2812,7 +2575,7 @@ type Schedule struct {
 
 func (x *Schedule) Reset() {
 	*x = Schedule{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[37]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2824,7 +2587,7 @@ func (x *Schedule) String() string {
 func (*Schedule) ProtoMessage() {}
 
 func (x *Schedule) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[37]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2837,7 +2600,7 @@ func (x *Schedule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Schedule.ProtoReflect.Descriptor instead.
 func (*Schedule) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{37}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Schedule) GetId() string {
@@ -2963,7 +2726,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[38]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2975,7 +2738,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[38]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2988,7 +2751,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{38}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Run) GetId() string {
@@ -3100,7 +2863,7 @@ type CreateScheduleRequest struct {
 
 func (x *CreateScheduleRequest) Reset() {
 	*x = CreateScheduleRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[39]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3112,7 +2875,7 @@ func (x *CreateScheduleRequest) String() string {
 func (*CreateScheduleRequest) ProtoMessage() {}
 
 func (x *CreateScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[39]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3125,7 +2888,7 @@ func (x *CreateScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateScheduleRequest.ProtoReflect.Descriptor instead.
 func (*CreateScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{39}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CreateScheduleRequest) GetAgentId() string {
@@ -3179,7 +2942,7 @@ type CreateScheduleResponse struct {
 
 func (x *CreateScheduleResponse) Reset() {
 	*x = CreateScheduleResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[40]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3191,7 +2954,7 @@ func (x *CreateScheduleResponse) String() string {
 func (*CreateScheduleResponse) ProtoMessage() {}
 
 func (x *CreateScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[40]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3204,7 +2967,7 @@ func (x *CreateScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateScheduleResponse.ProtoReflect.Descriptor instead.
 func (*CreateScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{40}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CreateScheduleResponse) GetSchedule() *Schedule {
@@ -3224,7 +2987,7 @@ type ListSchedulesRequest struct {
 
 func (x *ListSchedulesRequest) Reset() {
 	*x = ListSchedulesRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[41]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3236,7 +2999,7 @@ func (x *ListSchedulesRequest) String() string {
 func (*ListSchedulesRequest) ProtoMessage() {}
 
 func (x *ListSchedulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[41]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3249,7 +3012,7 @@ func (x *ListSchedulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchedulesRequest.ProtoReflect.Descriptor instead.
 func (*ListSchedulesRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{41}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListSchedulesRequest) GetAgentId() string {
@@ -3269,7 +3032,7 @@ type ListSchedulesResponse struct {
 
 func (x *ListSchedulesResponse) Reset() {
 	*x = ListSchedulesResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[42]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3281,7 +3044,7 @@ func (x *ListSchedulesResponse) String() string {
 func (*ListSchedulesResponse) ProtoMessage() {}
 
 func (x *ListSchedulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[42]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3294,7 +3057,7 @@ func (x *ListSchedulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchedulesResponse.ProtoReflect.Descriptor instead.
 func (*ListSchedulesResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{42}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListSchedulesResponse) GetSchedules() []*Schedule {
@@ -3321,7 +3084,7 @@ type UpdateScheduleRequest struct {
 
 func (x *UpdateScheduleRequest) Reset() {
 	*x = UpdateScheduleRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[43]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3333,7 +3096,7 @@ func (x *UpdateScheduleRequest) String() string {
 func (*UpdateScheduleRequest) ProtoMessage() {}
 
 func (x *UpdateScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[43]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3346,7 +3109,7 @@ func (x *UpdateScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateScheduleRequest.ProtoReflect.Descriptor instead.
 func (*UpdateScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{43}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *UpdateScheduleRequest) GetScheduleId() string {
@@ -3407,7 +3170,7 @@ type UpdateScheduleResponse struct {
 
 func (x *UpdateScheduleResponse) Reset() {
 	*x = UpdateScheduleResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[44]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3419,7 +3182,7 @@ func (x *UpdateScheduleResponse) String() string {
 func (*UpdateScheduleResponse) ProtoMessage() {}
 
 func (x *UpdateScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[44]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3432,7 +3195,7 @@ func (x *UpdateScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateScheduleResponse.ProtoReflect.Descriptor instead.
 func (*UpdateScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{44}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UpdateScheduleResponse) GetSchedule() *Schedule {
@@ -3451,7 +3214,7 @@ type DeleteScheduleRequest struct {
 
 func (x *DeleteScheduleRequest) Reset() {
 	*x = DeleteScheduleRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[45]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3463,7 +3226,7 @@ func (x *DeleteScheduleRequest) String() string {
 func (*DeleteScheduleRequest) ProtoMessage() {}
 
 func (x *DeleteScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[45]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3476,7 +3239,7 @@ func (x *DeleteScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScheduleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{45}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *DeleteScheduleRequest) GetScheduleId() string {
@@ -3494,7 +3257,7 @@ type DeleteScheduleResponse struct {
 
 func (x *DeleteScheduleResponse) Reset() {
 	*x = DeleteScheduleResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[46]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3506,7 +3269,7 @@ func (x *DeleteScheduleResponse) String() string {
 func (*DeleteScheduleResponse) ProtoMessage() {}
 
 func (x *DeleteScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[46]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3519,7 +3282,7 @@ func (x *DeleteScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScheduleResponse.ProtoReflect.Descriptor instead.
 func (*DeleteScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{46}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{43}
 }
 
 type RunScheduleRequest struct {
@@ -3531,7 +3294,7 @@ type RunScheduleRequest struct {
 
 func (x *RunScheduleRequest) Reset() {
 	*x = RunScheduleRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[47]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3543,7 +3306,7 @@ func (x *RunScheduleRequest) String() string {
 func (*RunScheduleRequest) ProtoMessage() {}
 
 func (x *RunScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[47]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3556,7 +3319,7 @@ func (x *RunScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunScheduleRequest.ProtoReflect.Descriptor instead.
 func (*RunScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{47}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RunScheduleRequest) GetScheduleId() string {
@@ -3575,7 +3338,7 @@ type RunScheduleResponse struct {
 
 func (x *RunScheduleResponse) Reset() {
 	*x = RunScheduleResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[48]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3587,7 +3350,7 @@ func (x *RunScheduleResponse) String() string {
 func (*RunScheduleResponse) ProtoMessage() {}
 
 func (x *RunScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[48]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3600,7 +3363,7 @@ func (x *RunScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunScheduleResponse.ProtoReflect.Descriptor instead.
 func (*RunScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{48}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RunScheduleResponse) GetRun() *Run {
@@ -3619,7 +3382,7 @@ type ResumeRunRequest struct {
 
 func (x *ResumeRunRequest) Reset() {
 	*x = ResumeRunRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[49]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3631,7 +3394,7 @@ func (x *ResumeRunRequest) String() string {
 func (*ResumeRunRequest) ProtoMessage() {}
 
 func (x *ResumeRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[49]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3644,7 +3407,7 @@ func (x *ResumeRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeRunRequest.ProtoReflect.Descriptor instead.
 func (*ResumeRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{49}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ResumeRunRequest) GetRunId() string {
@@ -3663,7 +3426,7 @@ type ResumeRunResponse struct {
 
 func (x *ResumeRunResponse) Reset() {
 	*x = ResumeRunResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[50]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3675,7 +3438,7 @@ func (x *ResumeRunResponse) String() string {
 func (*ResumeRunResponse) ProtoMessage() {}
 
 func (x *ResumeRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[50]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3688,7 +3451,7 @@ func (x *ResumeRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeRunResponse.ProtoReflect.Descriptor instead.
 func (*ResumeRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{50}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ResumeRunResponse) GetRun() *Run {
@@ -3711,7 +3474,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[51]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3723,7 +3486,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[51]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3736,7 +3499,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{51}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListRunsRequest) GetScheduleId() string {
@@ -3771,7 +3534,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[52]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3783,7 +3546,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[52]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3796,7 +3559,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{52}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ListRunsResponse) GetRuns() []*Run {
@@ -3824,7 +3587,7 @@ type PreviewScheduleRequest struct {
 
 func (x *PreviewScheduleRequest) Reset() {
 	*x = PreviewScheduleRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[53]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3836,7 +3599,7 @@ func (x *PreviewScheduleRequest) String() string {
 func (*PreviewScheduleRequest) ProtoMessage() {}
 
 func (x *PreviewScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[53]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3849,7 +3612,7 @@ func (x *PreviewScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewScheduleRequest.ProtoReflect.Descriptor instead.
 func (*PreviewScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{53}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PreviewScheduleRequest) GetCron() string {
@@ -3877,7 +3640,7 @@ type PreviewScheduleResponse struct {
 
 func (x *PreviewScheduleResponse) Reset() {
 	*x = PreviewScheduleResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[54]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3889,7 +3652,7 @@ func (x *PreviewScheduleResponse) String() string {
 func (*PreviewScheduleResponse) ProtoMessage() {}
 
 func (x *PreviewScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[54]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3902,7 +3665,7 @@ func (x *PreviewScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewScheduleResponse.ProtoReflect.Descriptor instead.
 func (*PreviewScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{54}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PreviewScheduleResponse) GetWords() string {
@@ -3941,7 +3704,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[55]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3953,7 +3716,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[55]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3966,7 +3729,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{55}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Event) GetSequence() int64 {
@@ -4127,7 +3890,7 @@ type DeliveryChanged struct {
 
 func (x *DeliveryChanged) Reset() {
 	*x = DeliveryChanged{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[56]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4139,7 +3902,7 @@ func (x *DeliveryChanged) String() string {
 func (*DeliveryChanged) ProtoMessage() {}
 
 func (x *DeliveryChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[56]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4152,7 +3915,7 @@ func (x *DeliveryChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliveryChanged.ProtoReflect.Descriptor instead.
 func (*DeliveryChanged) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{56}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DeliveryChanged) GetMessageId() string {
@@ -4185,7 +3948,7 @@ type WatchEventsRequest struct {
 
 func (x *WatchEventsRequest) Reset() {
 	*x = WatchEventsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[57]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4197,7 +3960,7 @@ func (x *WatchEventsRequest) String() string {
 func (*WatchEventsRequest) ProtoMessage() {}
 
 func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[57]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4210,7 +3973,7 @@ func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsRequest.ProtoReflect.Descriptor instead.
 func (*WatchEventsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{57}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *WatchEventsRequest) GetAfterSequence() int64 {
@@ -4250,7 +4013,7 @@ type WatchEventsResponse struct {
 
 func (x *WatchEventsResponse) Reset() {
 	*x = WatchEventsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[58]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4262,7 +4025,7 @@ func (x *WatchEventsResponse) String() string {
 func (*WatchEventsResponse) ProtoMessage() {}
 
 func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[58]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4275,7 +4038,7 @@ func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsResponse.ProtoReflect.Descriptor instead.
 func (*WatchEventsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{58}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *WatchEventsResponse) GetEvent() *Event {
@@ -4296,7 +4059,7 @@ type InitializeRequest struct {
 
 func (x *InitializeRequest) Reset() {
 	*x = InitializeRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[59]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4308,7 +4071,7 @@ func (x *InitializeRequest) String() string {
 func (*InitializeRequest) ProtoMessage() {}
 
 func (x *InitializeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[59]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4321,7 +4084,7 @@ func (x *InitializeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeRequest.ProtoReflect.Descriptor instead.
 func (*InitializeRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{59}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *InitializeRequest) GetProtocolVersion() uint32 {
@@ -4357,7 +4120,7 @@ type InitializeResponse struct {
 
 func (x *InitializeResponse) Reset() {
 	*x = InitializeResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[60]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4369,7 +4132,7 @@ func (x *InitializeResponse) String() string {
 func (*InitializeResponse) ProtoMessage() {}
 
 func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[60]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4382,7 +4145,7 @@ func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeResponse.ProtoReflect.Descriptor instead.
 func (*InitializeResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{60}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *InitializeResponse) GetProtocolVersion() uint32 {
@@ -4428,7 +4191,7 @@ type HarnessInfo struct {
 
 func (x *HarnessInfo) Reset() {
 	*x = HarnessInfo{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[61]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4440,7 +4203,7 @@ func (x *HarnessInfo) String() string {
 func (*HarnessInfo) ProtoMessage() {}
 
 func (x *HarnessInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[61]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4453,7 +4216,7 @@ func (x *HarnessInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessInfo.ProtoReflect.Descriptor instead.
 func (*HarnessInfo) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{61}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *HarnessInfo) GetName() string {
@@ -4503,7 +4266,7 @@ type Limits struct {
 
 func (x *Limits) Reset() {
 	*x = Limits{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[62]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4515,7 +4278,7 @@ func (x *Limits) String() string {
 func (*Limits) ProtoMessage() {}
 
 func (x *Limits) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[62]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4528,7 +4291,7 @@ func (x *Limits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Limits.ProtoReflect.Descriptor instead.
 func (*Limits) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{62}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *Limits) GetMaxDepth() int32 {
@@ -4575,7 +4338,7 @@ type Session struct {
 
 func (x *Session) Reset() {
 	*x = Session{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[63]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4587,7 +4350,7 @@ func (x *Session) String() string {
 func (*Session) ProtoMessage() {}
 
 func (x *Session) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[63]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4600,7 +4363,7 @@ func (x *Session) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Session.ProtoReflect.Descriptor instead.
 func (*Session) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{63}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *Session) GetId() string {
@@ -4661,7 +4424,7 @@ type NewSessionRequest struct {
 
 func (x *NewSessionRequest) Reset() {
 	*x = NewSessionRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[64]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4673,7 +4436,7 @@ func (x *NewSessionRequest) String() string {
 func (*NewSessionRequest) ProtoMessage() {}
 
 func (x *NewSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[64]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4686,7 +4449,7 @@ func (x *NewSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NewSessionRequest.ProtoReflect.Descriptor instead.
 func (*NewSessionRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{64}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *NewSessionRequest) GetAgentId() string {
@@ -4705,7 +4468,7 @@ type NewSessionResponse struct {
 
 func (x *NewSessionResponse) Reset() {
 	*x = NewSessionResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[65]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4717,7 +4480,7 @@ func (x *NewSessionResponse) String() string {
 func (*NewSessionResponse) ProtoMessage() {}
 
 func (x *NewSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[65]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4730,7 +4493,7 @@ func (x *NewSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NewSessionResponse.ProtoReflect.Descriptor instead.
 func (*NewSessionResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{65}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *NewSessionResponse) GetSession() *Session {
@@ -4754,7 +4517,7 @@ type ResumeSessionRequest struct {
 
 func (x *ResumeSessionRequest) Reset() {
 	*x = ResumeSessionRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[66]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4766,7 +4529,7 @@ func (x *ResumeSessionRequest) String() string {
 func (*ResumeSessionRequest) ProtoMessage() {}
 
 func (x *ResumeSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[66]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4779,7 +4542,7 @@ func (x *ResumeSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeSessionRequest.ProtoReflect.Descriptor instead.
 func (*ResumeSessionRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{66}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ResumeSessionRequest) GetSessionId() string {
@@ -4812,7 +4575,7 @@ type ResumeSessionResponse struct {
 
 func (x *ResumeSessionResponse) Reset() {
 	*x = ResumeSessionResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[67]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4824,7 +4587,7 @@ func (x *ResumeSessionResponse) String() string {
 func (*ResumeSessionResponse) ProtoMessage() {}
 
 func (x *ResumeSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[67]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4837,7 +4600,7 @@ func (x *ResumeSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeSessionResponse.ProtoReflect.Descriptor instead.
 func (*ResumeSessionResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{67}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ResumeSessionResponse) GetSession() *Session {
@@ -4859,7 +4622,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[68]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4871,7 +4634,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[68]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4884,7 +4647,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{68}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListSessionsRequest) GetAgentId() string {
@@ -4918,7 +4681,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[69]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4930,7 +4693,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[69]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4943,7 +4706,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{69}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*Session {
@@ -4971,7 +4734,7 @@ type PromptRequest struct {
 
 func (x *PromptRequest) Reset() {
 	*x = PromptRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[70]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4983,7 +4746,7 @@ func (x *PromptRequest) String() string {
 func (*PromptRequest) ProtoMessage() {}
 
 func (x *PromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[70]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4996,7 +4759,7 @@ func (x *PromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptRequest.ProtoReflect.Descriptor instead.
 func (*PromptRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{70}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *PromptRequest) GetSessionId() string {
@@ -5027,7 +4790,7 @@ type PromptResponse struct {
 
 func (x *PromptResponse) Reset() {
 	*x = PromptResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[71]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5039,7 +4802,7 @@ func (x *PromptResponse) String() string {
 func (*PromptResponse) ProtoMessage() {}
 
 func (x *PromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[71]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5052,7 +4815,7 @@ func (x *PromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptResponse.ProtoReflect.Descriptor instead.
 func (*PromptResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{71}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *PromptResponse) GetKind() isPromptResponse_Kind {
@@ -5122,7 +4885,7 @@ type CancelTurnRequest struct {
 
 func (x *CancelTurnRequest) Reset() {
 	*x = CancelTurnRequest{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[72]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5134,7 +4897,7 @@ func (x *CancelTurnRequest) String() string {
 func (*CancelTurnRequest) ProtoMessage() {}
 
 func (x *CancelTurnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[72]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5147,7 +4910,7 @@ func (x *CancelTurnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTurnRequest.ProtoReflect.Descriptor instead.
 func (*CancelTurnRequest) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{72}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *CancelTurnRequest) GetSessionId() string {
@@ -5165,7 +4928,7 @@ type CancelTurnResponse struct {
 
 func (x *CancelTurnResponse) Reset() {
 	*x = CancelTurnResponse{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[73]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5177,7 +4940,7 @@ func (x *CancelTurnResponse) String() string {
 func (*CancelTurnResponse) ProtoMessage() {}
 
 func (x *CancelTurnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[73]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5190,7 +4953,7 @@ func (x *CancelTurnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTurnResponse.ProtoReflect.Descriptor instead.
 func (*CancelTurnResponse) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{73}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{70}
 }
 
 type SessionUpdate struct {
@@ -5214,7 +4977,7 @@ type SessionUpdate struct {
 
 func (x *SessionUpdate) Reset() {
 	*x = SessionUpdate{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[74]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5226,7 +4989,7 @@ func (x *SessionUpdate) String() string {
 func (*SessionUpdate) ProtoMessage() {}
 
 func (x *SessionUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[74]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5239,7 +5002,7 @@ func (x *SessionUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionUpdate.ProtoReflect.Descriptor instead.
 func (*SessionUpdate) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{74}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *SessionUpdate) GetAgentId() string {
@@ -5387,7 +5150,7 @@ type TurnStarted struct {
 
 func (x *TurnStarted) Reset() {
 	*x = TurnStarted{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[75]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5399,7 +5162,7 @@ func (x *TurnStarted) String() string {
 func (*TurnStarted) ProtoMessage() {}
 
 func (x *TurnStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[75]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5412,7 +5175,7 @@ func (x *TurnStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnStarted.ProtoReflect.Descriptor instead.
 func (*TurnStarted) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{75}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{72}
 }
 
 type TurnEnded struct {
@@ -5426,7 +5189,7 @@ type TurnEnded struct {
 
 func (x *TurnEnded) Reset() {
 	*x = TurnEnded{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[76]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5438,7 +5201,7 @@ func (x *TurnEnded) String() string {
 func (*TurnEnded) ProtoMessage() {}
 
 func (x *TurnEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[76]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5451,7 +5214,7 @@ func (x *TurnEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnded.ProtoReflect.Descriptor instead.
 func (*TurnEnded) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{76}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *TurnEnded) GetStopReason() StopReason {
@@ -5484,7 +5247,7 @@ type TextChunk struct {
 
 func (x *TextChunk) Reset() {
 	*x = TextChunk{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[77]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5496,7 +5259,7 @@ func (x *TextChunk) String() string {
 func (*TextChunk) ProtoMessage() {}
 
 func (x *TextChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[77]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5509,7 +5272,7 @@ func (x *TextChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextChunk.ProtoReflect.Descriptor instead.
 func (*TextChunk) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{77}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *TextChunk) GetText() string {
@@ -5531,7 +5294,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[78]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5543,7 +5306,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[78]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5556,7 +5319,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{78}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ToolCall) GetId() string {
@@ -5598,7 +5361,7 @@ type ToolCallUpdate struct {
 
 func (x *ToolCallUpdate) Reset() {
 	*x = ToolCallUpdate{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[79]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5610,7 +5373,7 @@ func (x *ToolCallUpdate) String() string {
 func (*ToolCallUpdate) ProtoMessage() {}
 
 func (x *ToolCallUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[79]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5623,7 +5386,7 @@ func (x *ToolCallUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCallUpdate.ProtoReflect.Descriptor instead.
 func (*ToolCallUpdate) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{79}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ToolCallUpdate) GetId() string {
@@ -5655,7 +5418,7 @@ type Compaction struct {
 
 func (x *Compaction) Reset() {
 	*x = Compaction{}
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[80]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5667,7 +5430,7 @@ func (x *Compaction) String() string {
 func (*Compaction) ProtoMessage() {}
 
 func (x *Compaction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentboard_v1_agentboard_proto_msgTypes[80]
+	mi := &file_agentboard_v1_agentboard_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5680,14 +5443,14 @@ func (x *Compaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Compaction.ProtoReflect.Descriptor instead.
 func (*Compaction) Descriptor() ([]byte, []int) {
-	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{80}
+	return file_agentboard_v1_agentboard_proto_rawDescGZIP(), []int{77}
 }
 
 var File_agentboard_v1_agentboard_proto protoreflect.FileDescriptor
 
 const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\n" +
-	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9e\a\n" +
+	"\x1eagentboard/v1/agentboard.proto\x12\ragentboard.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xec\x06\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -5704,9 +5467,7 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"createTime\x12D\n" +
 	"\x10last_active_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0elastActiveTime\x12;\n" +
 	"\vdelete_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"deleteTime\x12 \n" +
-	"\vpersonality\x18\x0e \x01(\tR\vpersonality\x120\n" +
-	"\apicture\x18\x0f \x01(\v2\x16.agentboard.v1.PictureR\apicture\x12%\n" +
+	"deleteTime\x12%\n" +
 	"\x0econtext_tokens\x18\x10 \x01(\x03R\rcontextTokens\x12%\n" +
 	"\x0econtext_window\x18\x11 \x01(\x03R\rcontextWindow\x12)\n" +
 	"\x11cost_usd_at_reset\x18\x12 \x01(\x01R\x0ecostUsdAtReset\x12!\n" +
@@ -5715,15 +5476,10 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"compaction\x18\x14 \x01(\v2\x1f.agentboard.v1.CompactionStatusR\n" +
 	"compaction\x122\n" +
 	"\x12extra_instructions\x18\x15 \x01(\tH\x00R\x11extraInstructions\x88\x01\x01B\x15\n" +
-	"\x13_extra_instructions\"^\n" +
+	"\x13_extra_instructionsJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10R\vpersonalityR\apicture\"^\n" +
 	"\x10CompactionStatus\x12\x18\n" +
 	"\arunning\x18\x01 \x01(\bR\arunning\x120\n" +
-	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"U\n" +
-	"\aPicture\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04type\x18\x03 \x01(\tR\x04type\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\"\xf4\x01\n" +
+	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\xf4\x01\n" +
 	"\vAgentConfig\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x10\n" +
@@ -5786,31 +5542,22 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\tread_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\breadTime\"\x19\n" +
 	"\x17GetAccountLimitsRequest\"P\n" +
 	"\x18GetAccountLimitsResponse\x124\n" +
-	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\xa7\x02\n" +
+	"\x06limits\x18\x01 \x01(\v2\x1c.agentboard.v1.AccountLimitsR\x06limits\"\x83\x02\n" +
 	"\x12UpdateAgentRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12%\n" +
-	"\vpersonality\x18\x02 \x01(\tH\x00R\vpersonality\x88\x01\x01\x12\"\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\"\n" +
 	"\n" +
-	"budget_usd\x18\x03 \x01(\x01H\x01R\tbudgetUsd\x88\x01\x01\x12\x1f\n" +
+	"budget_usd\x18\x03 \x01(\x01H\x00R\tbudgetUsd\x88\x01\x01\x12\x1f\n" +
 	"\vreset_spent\x18\x04 \x01(\bR\n" +
 	"resetSpent\x12\x17\n" +
-	"\x04name\x18\x05 \x01(\tH\x02R\x04name\x88\x01\x01\x122\n" +
-	"\x12extra_instructions\x18\x06 \x01(\tH\x03R\x11extraInstructions\x88\x01\x01B\x0e\n" +
-	"\f_personalityB\r\n" +
+	"\x04name\x18\x05 \x01(\tH\x01R\x04name\x88\x01\x01\x122\n" +
+	"\x12extra_instructions\x18\x06 \x01(\tH\x02R\x11extraInstructions\x88\x01\x01B\r\n" +
 	"\v_budget_usdB\a\n" +
 	"\x05_nameB\x15\n" +
-	"\x13_extra_instructions\"2\n" +
+	"\x13_extra_instructionsJ\x04\b\x02\x10\x03R\vpersonality\"2\n" +
 	"\x1cSetSharedInstructionsRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"\x1f\n" +
 	"\x1dSetSharedInstructionsResponse\"A\n" +
 	"\x13UpdateAgentResponse\x12*\n" +
-	"\x05agent\x18\x01 \x01(\v2\x14.agentboard.v1.AgentR\x05agent\"e\n" +
-	"\x11SetPictureRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x14\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x12\x14\n" +
-	"\x04data\x18\x03 \x01(\fH\x00R\x04dataB\t\n" +
-	"\apicture\"@\n" +
-	"\x12SetPictureResponse\x12*\n" +
 	"\x05agent\x18\x01 \x01(\v2\x14.agentboard.v1.AgentR\x05agent\"L\n" +
 	"\vParticipant\x12\x1b\n" +
 	"\bagent_id\x18\x01 \x01(\tH\x00R\aagentId\x12\x18\n" +
@@ -6130,7 +5877,7 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\x18TOOL_CALL_STATUS_PENDING\x10\x01\x12 \n" +
 	"\x1cTOOL_CALL_STATUS_IN_PROGRESS\x10\x02\x12\x1e\n" +
 	"\x1aTOOL_CALL_STATUS_COMPLETED\x10\x03\x12\x1b\n" +
-	"\x17TOOL_CALL_STATUS_FAILED\x10\x042\xdc\t\n" +
+	"\x17TOOL_CALL_STATUS_FAILED\x10\x042\x89\t\n" +
 	"\fAgentService\x12Q\n" +
 	"\n" +
 	"SpawnAgent\x12 .agentboard.v1.SpawnAgentRequest\x1a!.agentboard.v1.SpawnAgentResponse\x12K\n" +
@@ -6140,9 +5887,7 @@ const file_agentboard_v1_agentboard_proto_rawDesc = "" +
 	"\tStopAgent\x12\x1f.agentboard.v1.StopAgentRequest\x1a .agentboard.v1.StopAgentResponse\x12T\n" +
 	"\vDeleteAgent\x12!.agentboard.v1.DeleteAgentRequest\x1a\".agentboard.v1.DeleteAgentResponse\x12W\n" +
 	"\fCompactAgent\x12\".agentboard.v1.CompactAgentRequest\x1a#.agentboard.v1.CompactAgentResponse\x12T\n" +
-	"\vUpdateAgent\x12!.agentboard.v1.UpdateAgentRequest\x1a\".agentboard.v1.UpdateAgentResponse\x12Q\n" +
-	"\n" +
-	"SetPicture\x12 .agentboard.v1.SetPictureRequest\x1a!.agentboard.v1.SetPictureResponse\x12T\n" +
+	"\vUpdateAgent\x12!.agentboard.v1.UpdateAgentRequest\x1a\".agentboard.v1.UpdateAgentResponse\x12T\n" +
 	"\vSendMessage\x12!.agentboard.v1.SendMessageRequest\x1a\".agentboard.v1.SendMessageResponse\x12W\n" +
 	"\fReplyMessage\x12\".agentboard.v1.ReplyMessageRequest\x1a#.agentboard.v1.ReplyMessageResponse\x12Q\n" +
 	"\n" +
@@ -6183,7 +5928,7 @@ func file_agentboard_v1_agentboard_proto_rawDescGZIP() []byte {
 }
 
 var file_agentboard_v1_agentboard_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_agentboard_v1_agentboard_proto_msgTypes = make([]protoimpl.MessageInfo, 81)
+var file_agentboard_v1_agentboard_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
 var file_agentboard_v1_agentboard_proto_goTypes = []any{
 	(AgentState)(0),                       // 0: agentboard.v1.AgentState
 	(DeliveryState)(0),                    // 1: agentboard.v1.DeliveryState
@@ -6193,233 +5938,226 @@ var file_agentboard_v1_agentboard_proto_goTypes = []any{
 	(ToolCallStatus)(0),                   // 5: agentboard.v1.ToolCallStatus
 	(*Agent)(nil),                         // 6: agentboard.v1.Agent
 	(*CompactionStatus)(nil),              // 7: agentboard.v1.CompactionStatus
-	(*Picture)(nil),                       // 8: agentboard.v1.Picture
-	(*AgentConfig)(nil),                   // 9: agentboard.v1.AgentConfig
-	(*Usage)(nil),                         // 10: agentboard.v1.Usage
-	(*CompactAgentRequest)(nil),           // 11: agentboard.v1.CompactAgentRequest
-	(*CompactAgentResponse)(nil),          // 12: agentboard.v1.CompactAgentResponse
-	(*SpawnAgentRequest)(nil),             // 13: agentboard.v1.SpawnAgentRequest
-	(*SpawnAgentResponse)(nil),            // 14: agentboard.v1.SpawnAgentResponse
-	(*GetAgentRequest)(nil),               // 15: agentboard.v1.GetAgentRequest
-	(*GetAgentResponse)(nil),              // 16: agentboard.v1.GetAgentResponse
-	(*ListAgentsRequest)(nil),             // 17: agentboard.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),            // 18: agentboard.v1.ListAgentsResponse
-	(*StopAgentRequest)(nil),              // 19: agentboard.v1.StopAgentRequest
-	(*StopAgentResponse)(nil),             // 20: agentboard.v1.StopAgentResponse
-	(*DeleteAgentRequest)(nil),            // 21: agentboard.v1.DeleteAgentRequest
-	(*DeleteAgentResponse)(nil),           // 22: agentboard.v1.DeleteAgentResponse
-	(*AccountLimits)(nil),                 // 23: agentboard.v1.AccountLimits
-	(*AccountLimit)(nil),                  // 24: agentboard.v1.AccountLimit
-	(*GetAccountLimitsRequest)(nil),       // 25: agentboard.v1.GetAccountLimitsRequest
-	(*GetAccountLimitsResponse)(nil),      // 26: agentboard.v1.GetAccountLimitsResponse
-	(*UpdateAgentRequest)(nil),            // 27: agentboard.v1.UpdateAgentRequest
-	(*SetSharedInstructionsRequest)(nil),  // 28: agentboard.v1.SetSharedInstructionsRequest
-	(*SetSharedInstructionsResponse)(nil), // 29: agentboard.v1.SetSharedInstructionsResponse
-	(*UpdateAgentResponse)(nil),           // 30: agentboard.v1.UpdateAgentResponse
-	(*SetPictureRequest)(nil),             // 31: agentboard.v1.SetPictureRequest
-	(*SetPictureResponse)(nil),            // 32: agentboard.v1.SetPictureResponse
-	(*Participant)(nil),                   // 33: agentboard.v1.Participant
-	(*Message)(nil),                       // 34: agentboard.v1.Message
-	(*Attachment)(nil),                    // 35: agentboard.v1.Attachment
-	(*Delivery)(nil),                      // 36: agentboard.v1.Delivery
-	(*SendMessageRequest)(nil),            // 37: agentboard.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),           // 38: agentboard.v1.SendMessageResponse
-	(*ReplyMessageRequest)(nil),           // 39: agentboard.v1.ReplyMessageRequest
-	(*ReplyMessageResponse)(nil),          // 40: agentboard.v1.ReplyMessageResponse
-	(*GetMessageRequest)(nil),             // 41: agentboard.v1.GetMessageRequest
-	(*GetMessageResponse)(nil),            // 42: agentboard.v1.GetMessageResponse
-	(*Schedule)(nil),                      // 43: agentboard.v1.Schedule
-	(*Run)(nil),                           // 44: agentboard.v1.Run
-	(*CreateScheduleRequest)(nil),         // 45: agentboard.v1.CreateScheduleRequest
-	(*CreateScheduleResponse)(nil),        // 46: agentboard.v1.CreateScheduleResponse
-	(*ListSchedulesRequest)(nil),          // 47: agentboard.v1.ListSchedulesRequest
-	(*ListSchedulesResponse)(nil),         // 48: agentboard.v1.ListSchedulesResponse
-	(*UpdateScheduleRequest)(nil),         // 49: agentboard.v1.UpdateScheduleRequest
-	(*UpdateScheduleResponse)(nil),        // 50: agentboard.v1.UpdateScheduleResponse
-	(*DeleteScheduleRequest)(nil),         // 51: agentboard.v1.DeleteScheduleRequest
-	(*DeleteScheduleResponse)(nil),        // 52: agentboard.v1.DeleteScheduleResponse
-	(*RunScheduleRequest)(nil),            // 53: agentboard.v1.RunScheduleRequest
-	(*RunScheduleResponse)(nil),           // 54: agentboard.v1.RunScheduleResponse
-	(*ResumeRunRequest)(nil),              // 55: agentboard.v1.ResumeRunRequest
-	(*ResumeRunResponse)(nil),             // 56: agentboard.v1.ResumeRunResponse
-	(*ListRunsRequest)(nil),               // 57: agentboard.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),              // 58: agentboard.v1.ListRunsResponse
-	(*PreviewScheduleRequest)(nil),        // 59: agentboard.v1.PreviewScheduleRequest
-	(*PreviewScheduleResponse)(nil),       // 60: agentboard.v1.PreviewScheduleResponse
-	(*Event)(nil),                         // 61: agentboard.v1.Event
-	(*DeliveryChanged)(nil),               // 62: agentboard.v1.DeliveryChanged
-	(*WatchEventsRequest)(nil),            // 63: agentboard.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),           // 64: agentboard.v1.WatchEventsResponse
-	(*InitializeRequest)(nil),             // 65: agentboard.v1.InitializeRequest
-	(*InitializeResponse)(nil),            // 66: agentboard.v1.InitializeResponse
-	(*HarnessInfo)(nil),                   // 67: agentboard.v1.HarnessInfo
-	(*Limits)(nil),                        // 68: agentboard.v1.Limits
-	(*Session)(nil),                       // 69: agentboard.v1.Session
-	(*NewSessionRequest)(nil),             // 70: agentboard.v1.NewSessionRequest
-	(*NewSessionResponse)(nil),            // 71: agentboard.v1.NewSessionResponse
-	(*ResumeSessionRequest)(nil),          // 72: agentboard.v1.ResumeSessionRequest
-	(*ResumeSessionResponse)(nil),         // 73: agentboard.v1.ResumeSessionResponse
-	(*ListSessionsRequest)(nil),           // 74: agentboard.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),          // 75: agentboard.v1.ListSessionsResponse
-	(*PromptRequest)(nil),                 // 76: agentboard.v1.PromptRequest
-	(*PromptResponse)(nil),                // 77: agentboard.v1.PromptResponse
-	(*CancelTurnRequest)(nil),             // 78: agentboard.v1.CancelTurnRequest
-	(*CancelTurnResponse)(nil),            // 79: agentboard.v1.CancelTurnResponse
-	(*SessionUpdate)(nil),                 // 80: agentboard.v1.SessionUpdate
-	(*TurnStarted)(nil),                   // 81: agentboard.v1.TurnStarted
-	(*TurnEnded)(nil),                     // 82: agentboard.v1.TurnEnded
-	(*TextChunk)(nil),                     // 83: agentboard.v1.TextChunk
-	(*ToolCall)(nil),                      // 84: agentboard.v1.ToolCall
-	(*ToolCallUpdate)(nil),                // 85: agentboard.v1.ToolCallUpdate
-	(*Compaction)(nil),                    // 86: agentboard.v1.Compaction
-	(*timestamppb.Timestamp)(nil),         // 87: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),           // 88: google.protobuf.Duration
-	(*structpb.Struct)(nil),               // 89: google.protobuf.Struct
+	(*AgentConfig)(nil),                   // 8: agentboard.v1.AgentConfig
+	(*Usage)(nil),                         // 9: agentboard.v1.Usage
+	(*CompactAgentRequest)(nil),           // 10: agentboard.v1.CompactAgentRequest
+	(*CompactAgentResponse)(nil),          // 11: agentboard.v1.CompactAgentResponse
+	(*SpawnAgentRequest)(nil),             // 12: agentboard.v1.SpawnAgentRequest
+	(*SpawnAgentResponse)(nil),            // 13: agentboard.v1.SpawnAgentResponse
+	(*GetAgentRequest)(nil),               // 14: agentboard.v1.GetAgentRequest
+	(*GetAgentResponse)(nil),              // 15: agentboard.v1.GetAgentResponse
+	(*ListAgentsRequest)(nil),             // 16: agentboard.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),            // 17: agentboard.v1.ListAgentsResponse
+	(*StopAgentRequest)(nil),              // 18: agentboard.v1.StopAgentRequest
+	(*StopAgentResponse)(nil),             // 19: agentboard.v1.StopAgentResponse
+	(*DeleteAgentRequest)(nil),            // 20: agentboard.v1.DeleteAgentRequest
+	(*DeleteAgentResponse)(nil),           // 21: agentboard.v1.DeleteAgentResponse
+	(*AccountLimits)(nil),                 // 22: agentboard.v1.AccountLimits
+	(*AccountLimit)(nil),                  // 23: agentboard.v1.AccountLimit
+	(*GetAccountLimitsRequest)(nil),       // 24: agentboard.v1.GetAccountLimitsRequest
+	(*GetAccountLimitsResponse)(nil),      // 25: agentboard.v1.GetAccountLimitsResponse
+	(*UpdateAgentRequest)(nil),            // 26: agentboard.v1.UpdateAgentRequest
+	(*SetSharedInstructionsRequest)(nil),  // 27: agentboard.v1.SetSharedInstructionsRequest
+	(*SetSharedInstructionsResponse)(nil), // 28: agentboard.v1.SetSharedInstructionsResponse
+	(*UpdateAgentResponse)(nil),           // 29: agentboard.v1.UpdateAgentResponse
+	(*Participant)(nil),                   // 30: agentboard.v1.Participant
+	(*Message)(nil),                       // 31: agentboard.v1.Message
+	(*Attachment)(nil),                    // 32: agentboard.v1.Attachment
+	(*Delivery)(nil),                      // 33: agentboard.v1.Delivery
+	(*SendMessageRequest)(nil),            // 34: agentboard.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),           // 35: agentboard.v1.SendMessageResponse
+	(*ReplyMessageRequest)(nil),           // 36: agentboard.v1.ReplyMessageRequest
+	(*ReplyMessageResponse)(nil),          // 37: agentboard.v1.ReplyMessageResponse
+	(*GetMessageRequest)(nil),             // 38: agentboard.v1.GetMessageRequest
+	(*GetMessageResponse)(nil),            // 39: agentboard.v1.GetMessageResponse
+	(*Schedule)(nil),                      // 40: agentboard.v1.Schedule
+	(*Run)(nil),                           // 41: agentboard.v1.Run
+	(*CreateScheduleRequest)(nil),         // 42: agentboard.v1.CreateScheduleRequest
+	(*CreateScheduleResponse)(nil),        // 43: agentboard.v1.CreateScheduleResponse
+	(*ListSchedulesRequest)(nil),          // 44: agentboard.v1.ListSchedulesRequest
+	(*ListSchedulesResponse)(nil),         // 45: agentboard.v1.ListSchedulesResponse
+	(*UpdateScheduleRequest)(nil),         // 46: agentboard.v1.UpdateScheduleRequest
+	(*UpdateScheduleResponse)(nil),        // 47: agentboard.v1.UpdateScheduleResponse
+	(*DeleteScheduleRequest)(nil),         // 48: agentboard.v1.DeleteScheduleRequest
+	(*DeleteScheduleResponse)(nil),        // 49: agentboard.v1.DeleteScheduleResponse
+	(*RunScheduleRequest)(nil),            // 50: agentboard.v1.RunScheduleRequest
+	(*RunScheduleResponse)(nil),           // 51: agentboard.v1.RunScheduleResponse
+	(*ResumeRunRequest)(nil),              // 52: agentboard.v1.ResumeRunRequest
+	(*ResumeRunResponse)(nil),             // 53: agentboard.v1.ResumeRunResponse
+	(*ListRunsRequest)(nil),               // 54: agentboard.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),              // 55: agentboard.v1.ListRunsResponse
+	(*PreviewScheduleRequest)(nil),        // 56: agentboard.v1.PreviewScheduleRequest
+	(*PreviewScheduleResponse)(nil),       // 57: agentboard.v1.PreviewScheduleResponse
+	(*Event)(nil),                         // 58: agentboard.v1.Event
+	(*DeliveryChanged)(nil),               // 59: agentboard.v1.DeliveryChanged
+	(*WatchEventsRequest)(nil),            // 60: agentboard.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),           // 61: agentboard.v1.WatchEventsResponse
+	(*InitializeRequest)(nil),             // 62: agentboard.v1.InitializeRequest
+	(*InitializeResponse)(nil),            // 63: agentboard.v1.InitializeResponse
+	(*HarnessInfo)(nil),                   // 64: agentboard.v1.HarnessInfo
+	(*Limits)(nil),                        // 65: agentboard.v1.Limits
+	(*Session)(nil),                       // 66: agentboard.v1.Session
+	(*NewSessionRequest)(nil),             // 67: agentboard.v1.NewSessionRequest
+	(*NewSessionResponse)(nil),            // 68: agentboard.v1.NewSessionResponse
+	(*ResumeSessionRequest)(nil),          // 69: agentboard.v1.ResumeSessionRequest
+	(*ResumeSessionResponse)(nil),         // 70: agentboard.v1.ResumeSessionResponse
+	(*ListSessionsRequest)(nil),           // 71: agentboard.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),          // 72: agentboard.v1.ListSessionsResponse
+	(*PromptRequest)(nil),                 // 73: agentboard.v1.PromptRequest
+	(*PromptResponse)(nil),                // 74: agentboard.v1.PromptResponse
+	(*CancelTurnRequest)(nil),             // 75: agentboard.v1.CancelTurnRequest
+	(*CancelTurnResponse)(nil),            // 76: agentboard.v1.CancelTurnResponse
+	(*SessionUpdate)(nil),                 // 77: agentboard.v1.SessionUpdate
+	(*TurnStarted)(nil),                   // 78: agentboard.v1.TurnStarted
+	(*TurnEnded)(nil),                     // 79: agentboard.v1.TurnEnded
+	(*TextChunk)(nil),                     // 80: agentboard.v1.TextChunk
+	(*ToolCall)(nil),                      // 81: agentboard.v1.ToolCall
+	(*ToolCallUpdate)(nil),                // 82: agentboard.v1.ToolCallUpdate
+	(*Compaction)(nil),                    // 83: agentboard.v1.Compaction
+	(*timestamppb.Timestamp)(nil),         // 84: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),           // 85: google.protobuf.Duration
+	(*structpb.Struct)(nil),               // 86: google.protobuf.Struct
 }
 var file_agentboard_v1_agentboard_proto_depIdxs = []int32{
 	0,   // 0: agentboard.v1.Agent.state:type_name -> agentboard.v1.AgentState
-	9,   // 1: agentboard.v1.Agent.config:type_name -> agentboard.v1.AgentConfig
-	10,  // 2: agentboard.v1.Agent.usage:type_name -> agentboard.v1.Usage
-	87,  // 3: agentboard.v1.Agent.create_time:type_name -> google.protobuf.Timestamp
-	87,  // 4: agentboard.v1.Agent.last_active_time:type_name -> google.protobuf.Timestamp
-	87,  // 5: agentboard.v1.Agent.delete_time:type_name -> google.protobuf.Timestamp
-	8,   // 6: agentboard.v1.Agent.picture:type_name -> agentboard.v1.Picture
-	7,   // 7: agentboard.v1.Agent.compaction:type_name -> agentboard.v1.CompactionStatus
-	87,  // 8: agentboard.v1.CompactionStatus.since:type_name -> google.protobuf.Timestamp
-	9,   // 9: agentboard.v1.SpawnAgentRequest.config:type_name -> agentboard.v1.AgentConfig
-	6,   // 10: agentboard.v1.SpawnAgentResponse.agent:type_name -> agentboard.v1.Agent
-	34,  // 11: agentboard.v1.SpawnAgentResponse.message:type_name -> agentboard.v1.Message
-	6,   // 12: agentboard.v1.GetAgentResponse.agent:type_name -> agentboard.v1.Agent
-	0,   // 13: agentboard.v1.ListAgentsRequest.states:type_name -> agentboard.v1.AgentState
-	6,   // 14: agentboard.v1.ListAgentsResponse.agents:type_name -> agentboard.v1.Agent
-	88,  // 15: agentboard.v1.StopAgentRequest.grace_period:type_name -> google.protobuf.Duration
-	24,  // 16: agentboard.v1.AccountLimits.limits:type_name -> agentboard.v1.AccountLimit
-	87,  // 17: agentboard.v1.AccountLimit.reset_time:type_name -> google.protobuf.Timestamp
-	87,  // 18: agentboard.v1.AccountLimit.read_time:type_name -> google.protobuf.Timestamp
-	23,  // 19: agentboard.v1.GetAccountLimitsResponse.limits:type_name -> agentboard.v1.AccountLimits
-	6,   // 20: agentboard.v1.UpdateAgentResponse.agent:type_name -> agentboard.v1.Agent
-	6,   // 21: agentboard.v1.SetPictureResponse.agent:type_name -> agentboard.v1.Agent
-	33,  // 22: agentboard.v1.Message.sender:type_name -> agentboard.v1.Participant
-	89,  // 23: agentboard.v1.Message.metadata:type_name -> google.protobuf.Struct
-	36,  // 24: agentboard.v1.Message.deliveries:type_name -> agentboard.v1.Delivery
-	87,  // 25: agentboard.v1.Message.create_time:type_name -> google.protobuf.Timestamp
-	35,  // 26: agentboard.v1.Message.attachments:type_name -> agentboard.v1.Attachment
-	1,   // 27: agentboard.v1.Delivery.state:type_name -> agentboard.v1.DeliveryState
-	87,  // 28: agentboard.v1.Delivery.update_time:type_name -> google.protobuf.Timestamp
-	89,  // 29: agentboard.v1.SendMessageRequest.metadata:type_name -> google.protobuf.Struct
-	34,  // 30: agentboard.v1.SendMessageResponse.message:type_name -> agentboard.v1.Message
-	34,  // 31: agentboard.v1.ReplyMessageResponse.message:type_name -> agentboard.v1.Message
-	34,  // 32: agentboard.v1.GetMessageResponse.message:type_name -> agentboard.v1.Message
-	2,   // 33: agentboard.v1.Schedule.missed_runs:type_name -> agentboard.v1.MissedRuns
-	87,  // 34: agentboard.v1.Schedule.next_run_time:type_name -> google.protobuf.Timestamp
-	44,  // 35: agentboard.v1.Schedule.last_run:type_name -> agentboard.v1.Run
-	87,  // 36: agentboard.v1.Schedule.create_time:type_name -> google.protobuf.Timestamp
-	87,  // 37: agentboard.v1.Run.due_time:type_name -> google.protobuf.Timestamp
-	87,  // 38: agentboard.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	87,  // 39: agentboard.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	3,   // 40: agentboard.v1.Run.state:type_name -> agentboard.v1.RunState
-	2,   // 41: agentboard.v1.CreateScheduleRequest.missed_runs:type_name -> agentboard.v1.MissedRuns
-	43,  // 42: agentboard.v1.CreateScheduleResponse.schedule:type_name -> agentboard.v1.Schedule
-	43,  // 43: agentboard.v1.ListSchedulesResponse.schedules:type_name -> agentboard.v1.Schedule
-	2,   // 44: agentboard.v1.UpdateScheduleRequest.missed_runs:type_name -> agentboard.v1.MissedRuns
-	43,  // 45: agentboard.v1.UpdateScheduleResponse.schedule:type_name -> agentboard.v1.Schedule
-	44,  // 46: agentboard.v1.RunScheduleResponse.run:type_name -> agentboard.v1.Run
-	44,  // 47: agentboard.v1.ResumeRunResponse.run:type_name -> agentboard.v1.Run
-	44,  // 48: agentboard.v1.ListRunsResponse.runs:type_name -> agentboard.v1.Run
-	87,  // 49: agentboard.v1.PreviewScheduleResponse.next_run_times:type_name -> google.protobuf.Timestamp
-	87,  // 50: agentboard.v1.Event.time:type_name -> google.protobuf.Timestamp
-	6,   // 51: agentboard.v1.Event.agent_changed:type_name -> agentboard.v1.Agent
-	34,  // 52: agentboard.v1.Event.message_created:type_name -> agentboard.v1.Message
-	62,  // 53: agentboard.v1.Event.delivery_changed:type_name -> agentboard.v1.DeliveryChanged
-	80,  // 54: agentboard.v1.Event.session_update:type_name -> agentboard.v1.SessionUpdate
-	23,  // 55: agentboard.v1.Event.account_limits_changed:type_name -> agentboard.v1.AccountLimits
-	43,  // 56: agentboard.v1.Event.schedule_changed:type_name -> agentboard.v1.Schedule
-	36,  // 57: agentboard.v1.DeliveryChanged.delivery:type_name -> agentboard.v1.Delivery
-	61,  // 58: agentboard.v1.WatchEventsResponse.event:type_name -> agentboard.v1.Event
-	67,  // 59: agentboard.v1.InitializeResponse.harnesses:type_name -> agentboard.v1.HarnessInfo
-	68,  // 60: agentboard.v1.InitializeResponse.limits:type_name -> agentboard.v1.Limits
-	10,  // 61: agentboard.v1.Session.usage:type_name -> agentboard.v1.Usage
-	87,  // 62: agentboard.v1.Session.create_time:type_name -> google.protobuf.Timestamp
-	87,  // 63: agentboard.v1.Session.update_time:type_name -> google.protobuf.Timestamp
-	69,  // 64: agentboard.v1.NewSessionResponse.session:type_name -> agentboard.v1.Session
-	69,  // 65: agentboard.v1.ResumeSessionResponse.session:type_name -> agentboard.v1.Session
-	69,  // 66: agentboard.v1.ListSessionsResponse.sessions:type_name -> agentboard.v1.Session
-	34,  // 67: agentboard.v1.PromptResponse.message:type_name -> agentboard.v1.Message
-	80,  // 68: agentboard.v1.PromptResponse.update:type_name -> agentboard.v1.SessionUpdate
-	4,   // 69: agentboard.v1.PromptResponse.stop_reason:type_name -> agentboard.v1.StopReason
-	81,  // 70: agentboard.v1.SessionUpdate.turn_started:type_name -> agentboard.v1.TurnStarted
-	82,  // 71: agentboard.v1.SessionUpdate.turn_ended:type_name -> agentboard.v1.TurnEnded
-	83,  // 72: agentboard.v1.SessionUpdate.agent_message_chunk:type_name -> agentboard.v1.TextChunk
-	83,  // 73: agentboard.v1.SessionUpdate.agent_thought_chunk:type_name -> agentboard.v1.TextChunk
-	84,  // 74: agentboard.v1.SessionUpdate.tool_call:type_name -> agentboard.v1.ToolCall
-	85,  // 75: agentboard.v1.SessionUpdate.tool_call_update:type_name -> agentboard.v1.ToolCallUpdate
-	86,  // 76: agentboard.v1.SessionUpdate.compaction:type_name -> agentboard.v1.Compaction
-	4,   // 77: agentboard.v1.TurnEnded.stop_reason:type_name -> agentboard.v1.StopReason
-	10,  // 78: agentboard.v1.TurnEnded.usage:type_name -> agentboard.v1.Usage
-	89,  // 79: agentboard.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	5,   // 80: agentboard.v1.ToolCall.status:type_name -> agentboard.v1.ToolCallStatus
-	5,   // 81: agentboard.v1.ToolCallUpdate.status:type_name -> agentboard.v1.ToolCallStatus
-	13,  // 82: agentboard.v1.AgentService.SpawnAgent:input_type -> agentboard.v1.SpawnAgentRequest
-	15,  // 83: agentboard.v1.AgentService.GetAgent:input_type -> agentboard.v1.GetAgentRequest
-	17,  // 84: agentboard.v1.AgentService.ListAgents:input_type -> agentboard.v1.ListAgentsRequest
-	19,  // 85: agentboard.v1.AgentService.StopAgent:input_type -> agentboard.v1.StopAgentRequest
-	21,  // 86: agentboard.v1.AgentService.DeleteAgent:input_type -> agentboard.v1.DeleteAgentRequest
-	11,  // 87: agentboard.v1.AgentService.CompactAgent:input_type -> agentboard.v1.CompactAgentRequest
-	27,  // 88: agentboard.v1.AgentService.UpdateAgent:input_type -> agentboard.v1.UpdateAgentRequest
-	31,  // 89: agentboard.v1.AgentService.SetPicture:input_type -> agentboard.v1.SetPictureRequest
-	37,  // 90: agentboard.v1.AgentService.SendMessage:input_type -> agentboard.v1.SendMessageRequest
-	39,  // 91: agentboard.v1.AgentService.ReplyMessage:input_type -> agentboard.v1.ReplyMessageRequest
-	41,  // 92: agentboard.v1.AgentService.GetMessage:input_type -> agentboard.v1.GetMessageRequest
-	28,  // 93: agentboard.v1.AgentService.SetSharedInstructions:input_type -> agentboard.v1.SetSharedInstructionsRequest
-	25,  // 94: agentboard.v1.AgentService.GetAccountLimits:input_type -> agentboard.v1.GetAccountLimitsRequest
-	63,  // 95: agentboard.v1.AgentService.WatchEvents:input_type -> agentboard.v1.WatchEventsRequest
-	65,  // 96: agentboard.v1.SessionService.Initialize:input_type -> agentboard.v1.InitializeRequest
-	70,  // 97: agentboard.v1.SessionService.NewSession:input_type -> agentboard.v1.NewSessionRequest
-	72,  // 98: agentboard.v1.SessionService.ResumeSession:input_type -> agentboard.v1.ResumeSessionRequest
-	74,  // 99: agentboard.v1.SessionService.ListSessions:input_type -> agentboard.v1.ListSessionsRequest
-	76,  // 100: agentboard.v1.SessionService.Prompt:input_type -> agentboard.v1.PromptRequest
-	78,  // 101: agentboard.v1.SessionService.CancelTurn:input_type -> agentboard.v1.CancelTurnRequest
-	45,  // 102: agentboard.v1.ScheduleService.CreateSchedule:input_type -> agentboard.v1.CreateScheduleRequest
-	47,  // 103: agentboard.v1.ScheduleService.ListSchedules:input_type -> agentboard.v1.ListSchedulesRequest
-	49,  // 104: agentboard.v1.ScheduleService.UpdateSchedule:input_type -> agentboard.v1.UpdateScheduleRequest
-	51,  // 105: agentboard.v1.ScheduleService.DeleteSchedule:input_type -> agentboard.v1.DeleteScheduleRequest
-	53,  // 106: agentboard.v1.ScheduleService.RunSchedule:input_type -> agentboard.v1.RunScheduleRequest
-	55,  // 107: agentboard.v1.ScheduleService.ResumeRun:input_type -> agentboard.v1.ResumeRunRequest
-	57,  // 108: agentboard.v1.ScheduleService.ListRuns:input_type -> agentboard.v1.ListRunsRequest
-	59,  // 109: agentboard.v1.ScheduleService.PreviewSchedule:input_type -> agentboard.v1.PreviewScheduleRequest
-	14,  // 110: agentboard.v1.AgentService.SpawnAgent:output_type -> agentboard.v1.SpawnAgentResponse
-	16,  // 111: agentboard.v1.AgentService.GetAgent:output_type -> agentboard.v1.GetAgentResponse
-	18,  // 112: agentboard.v1.AgentService.ListAgents:output_type -> agentboard.v1.ListAgentsResponse
-	20,  // 113: agentboard.v1.AgentService.StopAgent:output_type -> agentboard.v1.StopAgentResponse
-	22,  // 114: agentboard.v1.AgentService.DeleteAgent:output_type -> agentboard.v1.DeleteAgentResponse
-	12,  // 115: agentboard.v1.AgentService.CompactAgent:output_type -> agentboard.v1.CompactAgentResponse
-	30,  // 116: agentboard.v1.AgentService.UpdateAgent:output_type -> agentboard.v1.UpdateAgentResponse
-	32,  // 117: agentboard.v1.AgentService.SetPicture:output_type -> agentboard.v1.SetPictureResponse
-	38,  // 118: agentboard.v1.AgentService.SendMessage:output_type -> agentboard.v1.SendMessageResponse
-	40,  // 119: agentboard.v1.AgentService.ReplyMessage:output_type -> agentboard.v1.ReplyMessageResponse
-	42,  // 120: agentboard.v1.AgentService.GetMessage:output_type -> agentboard.v1.GetMessageResponse
-	29,  // 121: agentboard.v1.AgentService.SetSharedInstructions:output_type -> agentboard.v1.SetSharedInstructionsResponse
-	26,  // 122: agentboard.v1.AgentService.GetAccountLimits:output_type -> agentboard.v1.GetAccountLimitsResponse
-	64,  // 123: agentboard.v1.AgentService.WatchEvents:output_type -> agentboard.v1.WatchEventsResponse
-	66,  // 124: agentboard.v1.SessionService.Initialize:output_type -> agentboard.v1.InitializeResponse
-	71,  // 125: agentboard.v1.SessionService.NewSession:output_type -> agentboard.v1.NewSessionResponse
-	73,  // 126: agentboard.v1.SessionService.ResumeSession:output_type -> agentboard.v1.ResumeSessionResponse
-	75,  // 127: agentboard.v1.SessionService.ListSessions:output_type -> agentboard.v1.ListSessionsResponse
-	77,  // 128: agentboard.v1.SessionService.Prompt:output_type -> agentboard.v1.PromptResponse
-	79,  // 129: agentboard.v1.SessionService.CancelTurn:output_type -> agentboard.v1.CancelTurnResponse
-	46,  // 130: agentboard.v1.ScheduleService.CreateSchedule:output_type -> agentboard.v1.CreateScheduleResponse
-	48,  // 131: agentboard.v1.ScheduleService.ListSchedules:output_type -> agentboard.v1.ListSchedulesResponse
-	50,  // 132: agentboard.v1.ScheduleService.UpdateSchedule:output_type -> agentboard.v1.UpdateScheduleResponse
-	52,  // 133: agentboard.v1.ScheduleService.DeleteSchedule:output_type -> agentboard.v1.DeleteScheduleResponse
-	54,  // 134: agentboard.v1.ScheduleService.RunSchedule:output_type -> agentboard.v1.RunScheduleResponse
-	56,  // 135: agentboard.v1.ScheduleService.ResumeRun:output_type -> agentboard.v1.ResumeRunResponse
-	58,  // 136: agentboard.v1.ScheduleService.ListRuns:output_type -> agentboard.v1.ListRunsResponse
-	60,  // 137: agentboard.v1.ScheduleService.PreviewSchedule:output_type -> agentboard.v1.PreviewScheduleResponse
-	110, // [110:138] is the sub-list for method output_type
-	82,  // [82:110] is the sub-list for method input_type
-	82,  // [82:82] is the sub-list for extension type_name
-	82,  // [82:82] is the sub-list for extension extendee
-	0,   // [0:82] is the sub-list for field type_name
+	8,   // 1: agentboard.v1.Agent.config:type_name -> agentboard.v1.AgentConfig
+	9,   // 2: agentboard.v1.Agent.usage:type_name -> agentboard.v1.Usage
+	84,  // 3: agentboard.v1.Agent.create_time:type_name -> google.protobuf.Timestamp
+	84,  // 4: agentboard.v1.Agent.last_active_time:type_name -> google.protobuf.Timestamp
+	84,  // 5: agentboard.v1.Agent.delete_time:type_name -> google.protobuf.Timestamp
+	7,   // 6: agentboard.v1.Agent.compaction:type_name -> agentboard.v1.CompactionStatus
+	84,  // 7: agentboard.v1.CompactionStatus.since:type_name -> google.protobuf.Timestamp
+	8,   // 8: agentboard.v1.SpawnAgentRequest.config:type_name -> agentboard.v1.AgentConfig
+	6,   // 9: agentboard.v1.SpawnAgentResponse.agent:type_name -> agentboard.v1.Agent
+	31,  // 10: agentboard.v1.SpawnAgentResponse.message:type_name -> agentboard.v1.Message
+	6,   // 11: agentboard.v1.GetAgentResponse.agent:type_name -> agentboard.v1.Agent
+	0,   // 12: agentboard.v1.ListAgentsRequest.states:type_name -> agentboard.v1.AgentState
+	6,   // 13: agentboard.v1.ListAgentsResponse.agents:type_name -> agentboard.v1.Agent
+	85,  // 14: agentboard.v1.StopAgentRequest.grace_period:type_name -> google.protobuf.Duration
+	23,  // 15: agentboard.v1.AccountLimits.limits:type_name -> agentboard.v1.AccountLimit
+	84,  // 16: agentboard.v1.AccountLimit.reset_time:type_name -> google.protobuf.Timestamp
+	84,  // 17: agentboard.v1.AccountLimit.read_time:type_name -> google.protobuf.Timestamp
+	22,  // 18: agentboard.v1.GetAccountLimitsResponse.limits:type_name -> agentboard.v1.AccountLimits
+	6,   // 19: agentboard.v1.UpdateAgentResponse.agent:type_name -> agentboard.v1.Agent
+	30,  // 20: agentboard.v1.Message.sender:type_name -> agentboard.v1.Participant
+	86,  // 21: agentboard.v1.Message.metadata:type_name -> google.protobuf.Struct
+	33,  // 22: agentboard.v1.Message.deliveries:type_name -> agentboard.v1.Delivery
+	84,  // 23: agentboard.v1.Message.create_time:type_name -> google.protobuf.Timestamp
+	32,  // 24: agentboard.v1.Message.attachments:type_name -> agentboard.v1.Attachment
+	1,   // 25: agentboard.v1.Delivery.state:type_name -> agentboard.v1.DeliveryState
+	84,  // 26: agentboard.v1.Delivery.update_time:type_name -> google.protobuf.Timestamp
+	86,  // 27: agentboard.v1.SendMessageRequest.metadata:type_name -> google.protobuf.Struct
+	31,  // 28: agentboard.v1.SendMessageResponse.message:type_name -> agentboard.v1.Message
+	31,  // 29: agentboard.v1.ReplyMessageResponse.message:type_name -> agentboard.v1.Message
+	31,  // 30: agentboard.v1.GetMessageResponse.message:type_name -> agentboard.v1.Message
+	2,   // 31: agentboard.v1.Schedule.missed_runs:type_name -> agentboard.v1.MissedRuns
+	84,  // 32: agentboard.v1.Schedule.next_run_time:type_name -> google.protobuf.Timestamp
+	41,  // 33: agentboard.v1.Schedule.last_run:type_name -> agentboard.v1.Run
+	84,  // 34: agentboard.v1.Schedule.create_time:type_name -> google.protobuf.Timestamp
+	84,  // 35: agentboard.v1.Run.due_time:type_name -> google.protobuf.Timestamp
+	84,  // 36: agentboard.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	84,  // 37: agentboard.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	3,   // 38: agentboard.v1.Run.state:type_name -> agentboard.v1.RunState
+	2,   // 39: agentboard.v1.CreateScheduleRequest.missed_runs:type_name -> agentboard.v1.MissedRuns
+	40,  // 40: agentboard.v1.CreateScheduleResponse.schedule:type_name -> agentboard.v1.Schedule
+	40,  // 41: agentboard.v1.ListSchedulesResponse.schedules:type_name -> agentboard.v1.Schedule
+	2,   // 42: agentboard.v1.UpdateScheduleRequest.missed_runs:type_name -> agentboard.v1.MissedRuns
+	40,  // 43: agentboard.v1.UpdateScheduleResponse.schedule:type_name -> agentboard.v1.Schedule
+	41,  // 44: agentboard.v1.RunScheduleResponse.run:type_name -> agentboard.v1.Run
+	41,  // 45: agentboard.v1.ResumeRunResponse.run:type_name -> agentboard.v1.Run
+	41,  // 46: agentboard.v1.ListRunsResponse.runs:type_name -> agentboard.v1.Run
+	84,  // 47: agentboard.v1.PreviewScheduleResponse.next_run_times:type_name -> google.protobuf.Timestamp
+	84,  // 48: agentboard.v1.Event.time:type_name -> google.protobuf.Timestamp
+	6,   // 49: agentboard.v1.Event.agent_changed:type_name -> agentboard.v1.Agent
+	31,  // 50: agentboard.v1.Event.message_created:type_name -> agentboard.v1.Message
+	59,  // 51: agentboard.v1.Event.delivery_changed:type_name -> agentboard.v1.DeliveryChanged
+	77,  // 52: agentboard.v1.Event.session_update:type_name -> agentboard.v1.SessionUpdate
+	22,  // 53: agentboard.v1.Event.account_limits_changed:type_name -> agentboard.v1.AccountLimits
+	40,  // 54: agentboard.v1.Event.schedule_changed:type_name -> agentboard.v1.Schedule
+	33,  // 55: agentboard.v1.DeliveryChanged.delivery:type_name -> agentboard.v1.Delivery
+	58,  // 56: agentboard.v1.WatchEventsResponse.event:type_name -> agentboard.v1.Event
+	64,  // 57: agentboard.v1.InitializeResponse.harnesses:type_name -> agentboard.v1.HarnessInfo
+	65,  // 58: agentboard.v1.InitializeResponse.limits:type_name -> agentboard.v1.Limits
+	9,   // 59: agentboard.v1.Session.usage:type_name -> agentboard.v1.Usage
+	84,  // 60: agentboard.v1.Session.create_time:type_name -> google.protobuf.Timestamp
+	84,  // 61: agentboard.v1.Session.update_time:type_name -> google.protobuf.Timestamp
+	66,  // 62: agentboard.v1.NewSessionResponse.session:type_name -> agentboard.v1.Session
+	66,  // 63: agentboard.v1.ResumeSessionResponse.session:type_name -> agentboard.v1.Session
+	66,  // 64: agentboard.v1.ListSessionsResponse.sessions:type_name -> agentboard.v1.Session
+	31,  // 65: agentboard.v1.PromptResponse.message:type_name -> agentboard.v1.Message
+	77,  // 66: agentboard.v1.PromptResponse.update:type_name -> agentboard.v1.SessionUpdate
+	4,   // 67: agentboard.v1.PromptResponse.stop_reason:type_name -> agentboard.v1.StopReason
+	78,  // 68: agentboard.v1.SessionUpdate.turn_started:type_name -> agentboard.v1.TurnStarted
+	79,  // 69: agentboard.v1.SessionUpdate.turn_ended:type_name -> agentboard.v1.TurnEnded
+	80,  // 70: agentboard.v1.SessionUpdate.agent_message_chunk:type_name -> agentboard.v1.TextChunk
+	80,  // 71: agentboard.v1.SessionUpdate.agent_thought_chunk:type_name -> agentboard.v1.TextChunk
+	81,  // 72: agentboard.v1.SessionUpdate.tool_call:type_name -> agentboard.v1.ToolCall
+	82,  // 73: agentboard.v1.SessionUpdate.tool_call_update:type_name -> agentboard.v1.ToolCallUpdate
+	83,  // 74: agentboard.v1.SessionUpdate.compaction:type_name -> agentboard.v1.Compaction
+	4,   // 75: agentboard.v1.TurnEnded.stop_reason:type_name -> agentboard.v1.StopReason
+	9,   // 76: agentboard.v1.TurnEnded.usage:type_name -> agentboard.v1.Usage
+	86,  // 77: agentboard.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	5,   // 78: agentboard.v1.ToolCall.status:type_name -> agentboard.v1.ToolCallStatus
+	5,   // 79: agentboard.v1.ToolCallUpdate.status:type_name -> agentboard.v1.ToolCallStatus
+	12,  // 80: agentboard.v1.AgentService.SpawnAgent:input_type -> agentboard.v1.SpawnAgentRequest
+	14,  // 81: agentboard.v1.AgentService.GetAgent:input_type -> agentboard.v1.GetAgentRequest
+	16,  // 82: agentboard.v1.AgentService.ListAgents:input_type -> agentboard.v1.ListAgentsRequest
+	18,  // 83: agentboard.v1.AgentService.StopAgent:input_type -> agentboard.v1.StopAgentRequest
+	20,  // 84: agentboard.v1.AgentService.DeleteAgent:input_type -> agentboard.v1.DeleteAgentRequest
+	10,  // 85: agentboard.v1.AgentService.CompactAgent:input_type -> agentboard.v1.CompactAgentRequest
+	26,  // 86: agentboard.v1.AgentService.UpdateAgent:input_type -> agentboard.v1.UpdateAgentRequest
+	34,  // 87: agentboard.v1.AgentService.SendMessage:input_type -> agentboard.v1.SendMessageRequest
+	36,  // 88: agentboard.v1.AgentService.ReplyMessage:input_type -> agentboard.v1.ReplyMessageRequest
+	38,  // 89: agentboard.v1.AgentService.GetMessage:input_type -> agentboard.v1.GetMessageRequest
+	27,  // 90: agentboard.v1.AgentService.SetSharedInstructions:input_type -> agentboard.v1.SetSharedInstructionsRequest
+	24,  // 91: agentboard.v1.AgentService.GetAccountLimits:input_type -> agentboard.v1.GetAccountLimitsRequest
+	60,  // 92: agentboard.v1.AgentService.WatchEvents:input_type -> agentboard.v1.WatchEventsRequest
+	62,  // 93: agentboard.v1.SessionService.Initialize:input_type -> agentboard.v1.InitializeRequest
+	67,  // 94: agentboard.v1.SessionService.NewSession:input_type -> agentboard.v1.NewSessionRequest
+	69,  // 95: agentboard.v1.SessionService.ResumeSession:input_type -> agentboard.v1.ResumeSessionRequest
+	71,  // 96: agentboard.v1.SessionService.ListSessions:input_type -> agentboard.v1.ListSessionsRequest
+	73,  // 97: agentboard.v1.SessionService.Prompt:input_type -> agentboard.v1.PromptRequest
+	75,  // 98: agentboard.v1.SessionService.CancelTurn:input_type -> agentboard.v1.CancelTurnRequest
+	42,  // 99: agentboard.v1.ScheduleService.CreateSchedule:input_type -> agentboard.v1.CreateScheduleRequest
+	44,  // 100: agentboard.v1.ScheduleService.ListSchedules:input_type -> agentboard.v1.ListSchedulesRequest
+	46,  // 101: agentboard.v1.ScheduleService.UpdateSchedule:input_type -> agentboard.v1.UpdateScheduleRequest
+	48,  // 102: agentboard.v1.ScheduleService.DeleteSchedule:input_type -> agentboard.v1.DeleteScheduleRequest
+	50,  // 103: agentboard.v1.ScheduleService.RunSchedule:input_type -> agentboard.v1.RunScheduleRequest
+	52,  // 104: agentboard.v1.ScheduleService.ResumeRun:input_type -> agentboard.v1.ResumeRunRequest
+	54,  // 105: agentboard.v1.ScheduleService.ListRuns:input_type -> agentboard.v1.ListRunsRequest
+	56,  // 106: agentboard.v1.ScheduleService.PreviewSchedule:input_type -> agentboard.v1.PreviewScheduleRequest
+	13,  // 107: agentboard.v1.AgentService.SpawnAgent:output_type -> agentboard.v1.SpawnAgentResponse
+	15,  // 108: agentboard.v1.AgentService.GetAgent:output_type -> agentboard.v1.GetAgentResponse
+	17,  // 109: agentboard.v1.AgentService.ListAgents:output_type -> agentboard.v1.ListAgentsResponse
+	19,  // 110: agentboard.v1.AgentService.StopAgent:output_type -> agentboard.v1.StopAgentResponse
+	21,  // 111: agentboard.v1.AgentService.DeleteAgent:output_type -> agentboard.v1.DeleteAgentResponse
+	11,  // 112: agentboard.v1.AgentService.CompactAgent:output_type -> agentboard.v1.CompactAgentResponse
+	29,  // 113: agentboard.v1.AgentService.UpdateAgent:output_type -> agentboard.v1.UpdateAgentResponse
+	35,  // 114: agentboard.v1.AgentService.SendMessage:output_type -> agentboard.v1.SendMessageResponse
+	37,  // 115: agentboard.v1.AgentService.ReplyMessage:output_type -> agentboard.v1.ReplyMessageResponse
+	39,  // 116: agentboard.v1.AgentService.GetMessage:output_type -> agentboard.v1.GetMessageResponse
+	28,  // 117: agentboard.v1.AgentService.SetSharedInstructions:output_type -> agentboard.v1.SetSharedInstructionsResponse
+	25,  // 118: agentboard.v1.AgentService.GetAccountLimits:output_type -> agentboard.v1.GetAccountLimitsResponse
+	61,  // 119: agentboard.v1.AgentService.WatchEvents:output_type -> agentboard.v1.WatchEventsResponse
+	63,  // 120: agentboard.v1.SessionService.Initialize:output_type -> agentboard.v1.InitializeResponse
+	68,  // 121: agentboard.v1.SessionService.NewSession:output_type -> agentboard.v1.NewSessionResponse
+	70,  // 122: agentboard.v1.SessionService.ResumeSession:output_type -> agentboard.v1.ResumeSessionResponse
+	72,  // 123: agentboard.v1.SessionService.ListSessions:output_type -> agentboard.v1.ListSessionsResponse
+	74,  // 124: agentboard.v1.SessionService.Prompt:output_type -> agentboard.v1.PromptResponse
+	76,  // 125: agentboard.v1.SessionService.CancelTurn:output_type -> agentboard.v1.CancelTurnResponse
+	43,  // 126: agentboard.v1.ScheduleService.CreateSchedule:output_type -> agentboard.v1.CreateScheduleResponse
+	45,  // 127: agentboard.v1.ScheduleService.ListSchedules:output_type -> agentboard.v1.ListSchedulesResponse
+	47,  // 128: agentboard.v1.ScheduleService.UpdateSchedule:output_type -> agentboard.v1.UpdateScheduleResponse
+	49,  // 129: agentboard.v1.ScheduleService.DeleteSchedule:output_type -> agentboard.v1.DeleteScheduleResponse
+	51,  // 130: agentboard.v1.ScheduleService.RunSchedule:output_type -> agentboard.v1.RunScheduleResponse
+	53,  // 131: agentboard.v1.ScheduleService.ResumeRun:output_type -> agentboard.v1.ResumeRunResponse
+	55,  // 132: agentboard.v1.ScheduleService.ListRuns:output_type -> agentboard.v1.ListRunsResponse
+	57,  // 133: agentboard.v1.ScheduleService.PreviewSchedule:output_type -> agentboard.v1.PreviewScheduleResponse
+	107, // [107:134] is the sub-list for method output_type
+	80,  // [80:107] is the sub-list for method input_type
+	80,  // [80:80] is the sub-list for extension type_name
+	80,  // [80:80] is the sub-list for extension extendee
+	0,   // [0:80] is the sub-list for field type_name
 }
 
 func init() { file_agentboard_v1_agentboard_proto_init() }
@@ -6428,18 +6166,14 @@ func file_agentboard_v1_agentboard_proto_init() {
 		return
 	}
 	file_agentboard_v1_agentboard_proto_msgTypes[0].OneofWrappers = []any{}
-	file_agentboard_v1_agentboard_proto_msgTypes[3].OneofWrappers = []any{}
-	file_agentboard_v1_agentboard_proto_msgTypes[21].OneofWrappers = []any{}
-	file_agentboard_v1_agentboard_proto_msgTypes[25].OneofWrappers = []any{
-		(*SetPictureRequest_Name)(nil),
-		(*SetPictureRequest_Data)(nil),
-	}
-	file_agentboard_v1_agentboard_proto_msgTypes[27].OneofWrappers = []any{
+	file_agentboard_v1_agentboard_proto_msgTypes[2].OneofWrappers = []any{}
+	file_agentboard_v1_agentboard_proto_msgTypes[20].OneofWrappers = []any{}
+	file_agentboard_v1_agentboard_proto_msgTypes[24].OneofWrappers = []any{
 		(*Participant_AgentId)(nil),
 		(*Participant_Client)(nil),
 	}
-	file_agentboard_v1_agentboard_proto_msgTypes[43].OneofWrappers = []any{}
-	file_agentboard_v1_agentboard_proto_msgTypes[55].OneofWrappers = []any{
+	file_agentboard_v1_agentboard_proto_msgTypes[40].OneofWrappers = []any{}
+	file_agentboard_v1_agentboard_proto_msgTypes[52].OneofWrappers = []any{
 		(*Event_AgentChanged)(nil),
 		(*Event_AgentDeletedId)(nil),
 		(*Event_MessageCreated)(nil),
@@ -6449,13 +6183,13 @@ func file_agentboard_v1_agentboard_proto_init() {
 		(*Event_ScheduleChanged)(nil),
 		(*Event_ScheduleDeletedId)(nil),
 	}
-	file_agentboard_v1_agentboard_proto_msgTypes[66].OneofWrappers = []any{}
-	file_agentboard_v1_agentboard_proto_msgTypes[71].OneofWrappers = []any{
+	file_agentboard_v1_agentboard_proto_msgTypes[63].OneofWrappers = []any{}
+	file_agentboard_v1_agentboard_proto_msgTypes[68].OneofWrappers = []any{
 		(*PromptResponse_Message)(nil),
 		(*PromptResponse_Update)(nil),
 		(*PromptResponse_StopReason)(nil),
 	}
-	file_agentboard_v1_agentboard_proto_msgTypes[74].OneofWrappers = []any{
+	file_agentboard_v1_agentboard_proto_msgTypes[71].OneofWrappers = []any{
 		(*SessionUpdate_TurnStarted)(nil),
 		(*SessionUpdate_TurnEnded)(nil),
 		(*SessionUpdate_AgentMessageChunk)(nil),
@@ -6470,7 +6204,7 @@ func file_agentboard_v1_agentboard_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentboard_v1_agentboard_proto_rawDesc), len(file_agentboard_v1_agentboard_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   81,
+			NumMessages:   78,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

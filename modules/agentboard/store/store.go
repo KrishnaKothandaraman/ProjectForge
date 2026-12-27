@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -108,10 +107,10 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open opens the database at path, creating it when missing.
+// Open opens the database at path, creating it when missing. It fails if that would
+// lose the values of removed fields, see SavedFields.
 func Open(path string) (*Store, error) {
-	dsn := (&url.URL{Scheme: "file", Opaque: (&url.URL{Path: path}).EscapedPath()}).String() +
-		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+	dsn := fileURL(path) + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -122,7 +121,13 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	return &Store{Queries{db}, db}, nil
+	s := &Store{Queries{db}, db}
+	ctx := context.Background()
+	if err := s.Tx(ctx, func(q *Queries) error { return dropRemoved(ctx, q.q, savedFile(path)) }); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return s, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

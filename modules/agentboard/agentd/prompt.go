@@ -62,9 +62,6 @@ func systemPrompt(cfg Config, agent, parent *pb.Agent, shared string) string {
 	} else {
 		b.WriteString("You are the root of the team: every other agent is below you, and you coordinate them for the operator.\n")
 	}
-	if agent.Personality != "" && agent.ExtraInstructions == nil {
-		fmt.Fprintf(&b, "\nThe operator gave you this personality. Let it show in what you write to others, but not at the cost of your work:\n%s\n", agent.Personality)
-	}
 	b.WriteString("\n" + cfg.Instructions + "\n")
 	if agent.Depth < cfg.MaxDepth {
 		b.WriteString("\n" + spawnInstructions + "\n")

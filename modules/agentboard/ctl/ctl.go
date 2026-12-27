@@ -46,8 +46,6 @@ Usage:
                                    current turn if it is in one
   agentctl rename AGENT NEW_NAME   Operator only
   agentctl delete AGENT
-  agentctl picture [--agent AGENT] NAME|--file PATH
-                                   Change your picture, or another agent's
 
 Scheduled tasks, your own or those of agents below you:
   agentctl schedule create --name NAME --cron CRON [--tz ZONE] [--agent AGENT]
@@ -69,8 +67,6 @@ hard tasks. fable needs the human operator's explicit request or approval.
 AGENT is a name or an ID. A TEXT of "-" is read from standard input.
 --file attaches a copy of a file; repeat it for more. A message can have 10 files
 of up to 25 MB each.
-A picture is a built-in face, such as shades-grin or wink-tongue, or a PNG, JPEG,
-GIF or WebP file of up to 2 MB.
 CRON is minute, hour, day of the month, month and day of the week, such as
 "0 9 * * 1-5" for 09:00 from Monday to Friday. A day of the month can be L, the
 last one. ZONE is a time zone such as Europe/Berlin; the default is this machine's.
@@ -96,7 +92,7 @@ var commands = map[string]command{
 	"list": (*client).list, "spawn": (*client).spawn, "send": (*client).send, "reply": (*client).reply,
 	"show": (*client).show, "prompt": (*client).prompt, "attach": (*client).attach, "cancel": (*client).cancel,
 	"stop": (*client).stop, "resume": (*client).resume, "delete": (*client).delete,
-	"picture": (*client).picture, "reset-budget": (*client).resetBudget, "rename": (*client).rename, "compact": (*client).compact,
+	"reset-budget": (*client).resetBudget, "rename": (*client).rename, "compact": (*client).compact,
 	"schedule": (*client).schedule,
 }
 
@@ -584,57 +580,4 @@ func (c *client) delete(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(c.out, "Deleted %d agent(s)\n", len(resp.DeletedAgentIds))
 	return nil
-}
-
-func (c *client) picture(ctx context.Context, args []string) error {
-	flags := newFlags("picture")
-	agent := flags.String("agent", os.Getenv("AGENTD_AGENT_ID"), "")
-	file := flags.String("file", "", "")
-	n := 1
-	for _, arg := range args {
-		if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); name == "file" && arg[0] == '-' {
-			n = 0
-		}
-	}
-	names, err := c.parse(flags, args, n)
-	if err != nil {
-		return err
-	}
-	if *agent == "" {
-		return errors.New("say whose picture with --agent")
-	}
-	a, err := c.find(ctx, *agent)
-	if err != nil {
-		return err
-	}
-	req := &pb.SetPictureRequest{AgentId: a.Id}
-	if n == 1 {
-		req.Picture = &pb.SetPictureRequest_Name{Name: names[0]}
-	} else {
-		data, err := readPicture(*file)
-		if err != nil {
-			return err
-		}
-		req.Picture = &pb.SetPictureRequest_Data{Data: data}
-	}
-	if _, err := c.agents.SetPicture(ctx, req); err != nil {
-		return err
-	}
-	fmt.Fprintln(c.out, "changed the picture of", a.Name)
-	return nil
-}
-
-// readPicture checks the size first, so that a wrong path cannot load a huge file.
-func readPicture(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() == 0 {
-		return nil, fmt.Errorf("%s is not an image file", path)
-	}
-	if info.Size() > 2<<20 {
-		return nil, fmt.Errorf("%s is larger than 2 MB", path)
-	}
-	return os.ReadFile(path)
 }

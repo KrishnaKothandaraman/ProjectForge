@@ -5,7 +5,10 @@ go_library(
     srcs = ["main.go"],
     importpath = "projectforge/cmd/agentd",
     visibility = ["//visibility:private"],
-    deps = ["//modules/agentboard/agentd"],
+    deps = [
+        "//modules/agentboard/agentd",
+        "//modules/agentboard/store",
+    ],
 )
 
 go_binary(

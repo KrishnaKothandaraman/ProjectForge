@@ -36,8 +36,6 @@ service AgentService {
 
   // Changes an agent's settings. Same permission rule as StopAgent.
   rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse);
-  // Changes an agent's picture. Agents may also change their own.
-  rpc SetPicture(SetPictureRequest) returns (SetPictureResponse);
 
   // Durably queues a message for one or more agents. Returns once stored.
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
@@ -131,10 +129,8 @@ message Agent {
   google.protobuf.Timestamp create_time = 11;
   google.protobuf.Timestamp last_active_time = 12;
   google.protobuf.Timestamp delete_time = 13;
-  // How the agent behaves and writes, as part of its instructions. May be empty.
-  string personality = 14;
-  // Always set: every agent gets a built-in picture until it has its own.
-  Picture picture = 15;
+  reserved 14, 15;
+  reserved "personality", "picture";
   // Tokens in the current session's context at its last model call, cached ones
   // included. After a compaction, the harness's estimate. 0 while unknown, such as
   // before the first call.
@@ -152,8 +148,7 @@ message Agent {
   // by itself.
   CompactionStatus compaction = 20;
   // More instructions for this agent from a program on top of agentd, which does not
-  // read them. They follow config.system_prompt and the shared ones. Once set, even
-  // if empty, personality is no longer part of the instructions.
+  // read them. They follow config.system_prompt and the shared ones.
   optional string extra_instructions = 21;
 }
 
@@ -163,17 +158,6 @@ message CompactionStatus {
   bool running = 1;
   // When it began to wait or to run.
   google.protobuf.Timestamp since = 2;
-}
-
-message Picture {
-  // Changes whenever the image does.
-  string id = 1;
-  // Name of the built-in picture. Empty for an agent's own image.
-  string name = 2;
-  // image/png, image/jpeg, image/gif or image/webp.
-  string type = 3;
-  // Absolute path of the file. Clients on this machine read it from there.
-  string path = 4;
 }
 
 // Unset fields take the daemon's configured defaults.
@@ -299,9 +283,8 @@ message GetAccountLimitsResponse {
 
 message UpdateAgentRequest {
   string agent_id = 1;
-  // At most 10,000 characters. Empty removes the personality, unset keeps it. A
-  // running turn finishes with the old one.
-  optional string personality = 2;
+  reserved 2;
+  reserved "personality";
   // Only the operator may change it. A running turn is not interrupted. Raising
   // it above what the agent has spent resumes one that was stopped for its budget.
   // At or below that, the agent stops as soon as it is idle.
@@ -327,20 +310,6 @@ message SetSharedInstructionsRequest {
 message SetSharedInstructionsResponse {}
 
 message UpdateAgentResponse {
-  Agent agent = 1;
-}
-
-message SetPictureRequest {
-  string agent_id = 1;
-  oneof picture {
-    // A built-in picture, such as "shades-grin".
-    string name = 2;
-    // A PNG, JPEG, GIF or WebP file of up to 2 MB.
-    bytes data = 3;
-  }
-}
-
-message SetPictureResponse {
   Agent agent = 1;
 }
 

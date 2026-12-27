@@ -79,12 +79,8 @@ func TestPrompts(t *testing.T) {
 		t.Error(p)
 	}
 
-	chief.Personality = "A calm captain."
-	if p := systemPrompt(cfg, chief, nil, ""); !strings.Contains(p, "personality") || !strings.Contains(p, "\nA calm captain.\n") {
-		t.Error(p)
-	}
 	chief.ExtraInstructions = new("Be brief.")
-	if p := systemPrompt(cfg, chief, nil, "For all."); strings.Contains(p, "captain") || !strings.HasSuffix(p, "\nFor all.\n\nBe brief.\n") {
+	if p := systemPrompt(cfg, chief, nil, "For all."); !strings.HasSuffix(p, "\nFor all.\n\nBe brief.\n") {
 		t.Error(p)
 	}
 	if p := systemPrompt(cfg, helper, chief, "For all."); !strings.HasSuffix(p, "\nSpeak French.\n\nFor all.\n") {

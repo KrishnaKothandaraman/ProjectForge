@@ -46,9 +46,7 @@ type Daemon struct {
 
 	cfg       Config
 	socket    string
-	files     string                 // Directory of attachments.
-	pictures  string                 // Directory of agents' pictures.
-	builtIn   map[string]*pb.Picture // by name
+	files     string // Directory of attachments.
 	store     *store.Store
 	harnesses map[string]harness.Harness
 
@@ -81,19 +79,16 @@ type process struct {
 }
 
 // New opens the daemon on a store and starts delivering waiting messages. dir
-// is the directory for attachments and pictures.
+// is the directory for attachments.
 func New(ctx context.Context, cfg Config, socket, dir string, st *store.Store, harnesses map[string]harness.Harness) (*Daemon, error) {
 	if harnesses[cfg.DefaultHarness] == nil {
 		return nil, fmt.Errorf("default harness %q is not configured", cfg.DefaultHarness)
 	}
 	d := &Daemon{
 		cfg: cfg, socket: socket, store: st, harnesses: harnesses,
-		files: filepath.Join(dir, "attachments"), pictures: filepath.Join(dir, "pictures"),
-		live: map[string]*process{}, draining: map[string]bool{}, crashes: map[string]int{}, compacts: map[string]*compaction{},
+		files: filepath.Join(dir, "attachments"),
+		live:  map[string]*process{}, draining: map[string]bool{}, crashes: map[string]int{}, compacts: map[string]*compaction{},
 		changed: make(chan struct{}), stop: make(chan struct{}),
-	}
-	if err := d.unpackPictures(); err != nil {
-		return nil, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -131,15 +126,6 @@ func (d *Daemon) recover(ctx context.Context) error {
 			return err
 		}
 		for _, agent := range agents {
-			// From before there were pictures, or a built-in one that is gone.
-			if p := agent.Picture; p == nil || p.Name != "" && d.builtIn[p.Name] == nil {
-				if err := d.assignPicture(tx, agent); err != nil {
-					return err
-				}
-				if err := tx.saveAgent(agent); err != nil {
-					return err
-				}
-			}
 			if agent.State == pb.AgentState_AGENT_STATE_RUNNING {
 				if err := tx.endTurn(agent, "", pb.StopReason_STOP_REASON_ERROR, "agentd restarted"); err != nil {
 					return err
@@ -334,9 +320,6 @@ func (d *Daemon) createAgent(tx *txn, agent *pb.Agent) (*pb.Agent, error) {
 	agent.Usage = &pb.Usage{}
 	session := newSession(agent)
 	agent.CurrentSessionId = session.Id
-	if err := d.assignPicture(tx, agent); err != nil {
-		return nil, err
-	}
 	if err := tx.saveAgent(agent); err != nil {
 		return nil, err
 	}
