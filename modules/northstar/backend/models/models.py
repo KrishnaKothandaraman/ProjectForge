@@ -444,6 +444,14 @@ class RecurringInvestmentSkipInput(NorthStarModel):
     reason: str = Field(min_length=1, max_length=240)
 
 
+class RecurringInvestmentUpdateInput(NorthStarModel):
+    """The parts of a monthly plan that can change. A last date in the past stops it."""
+
+    amount: float = Field(gt=0)
+    dayOfMonth: int = Field(ge=1, le=31)
+    endDate: date | None = None
+
+
 class BulkCashflowEntryInput(NorthStarModel):
     """A reviewed batch of cashflow entries ready to persist atomically."""
 

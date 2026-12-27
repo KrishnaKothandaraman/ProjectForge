@@ -19,9 +19,11 @@ from backend.models import (
     HoldingUpdateInput,
     Knobs,
     PlanningKnobsInput,
+    RecurringInvestment,
     RecurringInvestmentCompletionInput,
     RecurringInvestmentOccurrence,
     RecurringInvestmentSkipInput,
+    RecurringInvestmentUpdateInput,
     RecurringSavingsInput,
     RecurringSavingsResult,
 )
@@ -61,6 +63,8 @@ class FinanceStore(Protocol):
     def delete_cashflow_entry(self, entry_id: str) -> None: ...
 
     def create_recurring_savings(self, recurring: RecurringSavingsInput) -> RecurringSavingsResult: ...
+
+    def update_recurring_investment(self, investment_id: str, update: RecurringInvestmentUpdateInput) -> RecurringInvestment: ...
 
     def complete_recurring_investment(self, investment_id: str, scheduled_for: date, completion: RecurringInvestmentCompletionInput) -> RecurringInvestmentOccurrence: ...
 
