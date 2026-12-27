@@ -34,7 +34,7 @@ func TestUnread(t *testing.T) {
 	want("no messages", nil)
 	first, second := say("m1", "a_1", ""), say("m2", "a_1", "")
 	say("m3", "a_1", first.ID)
-	must[*Message](t)(s.AddOwn(ctx, "a_1", "mine"))
+	must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: "mine"}))
 	other := say("m4", "a_2", "")
 	want("messages", map[string]int{"a_1": 2, "a_2": 1})
 	read("a_1", first.Number)

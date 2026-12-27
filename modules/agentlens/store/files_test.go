@@ -16,11 +16,11 @@ func TestFiles(t *testing.T) {
 	ctx, s := context.Background(), open(t)
 	a := must[Attachment](t)(s.SaveFile("shot.png", "image/png", strings.NewReader("bytes")))
 	b := must[Attachment](t)(s.SaveFile("shot.png", "image/png", strings.NewReader("other")))
-	m := must[*Message](t)(s.AddOwn(ctx, "a_1", "", a, b))
+	m := must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Files: []Attachment{a, b}}))
 	if len(m.Attachments) != 2 || m.Attachments[0].Name != "shot.png" || m.Attachments[0].Size != 5 {
 		t.Errorf("message = %+v", m)
 	}
-	reply, _, err := s.AddReply(ctx, m, "again", a)
+	reply, _, err := s.AddReply(ctx, m, Draft{Text: "again", Files: []Attachment{a}})
 	if err != nil || len(reply.Attachments) != 1 {
 		t.Errorf("reply = %+v, %v", reply, err)
 	}

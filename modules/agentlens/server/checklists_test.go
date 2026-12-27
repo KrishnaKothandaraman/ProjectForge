@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,4 +91,80 @@ func TestChecklists(t *testing.T) {
 	})
 	e.store.Close()
 	do("GET", "a_2", "", 500)
+}
+
+func TestHandOver(t *testing.T) {
+	e := start(t)
+	e.addAgent("a_2", "Canary", pb.AgentState_AGENT_STATE_IDLE)
+	e.addAgent("a_3", "Otter", pb.AgentState_AGENT_STATE_IDLE)
+	var c Channel
+	e.call("POST", "/api/channels", object{"name": "ops", "members": []string{"a_2"}, "todo": object{"title": "Run"}}, &c, 201)
+	add := func(title string) int64 {
+		t.Helper()
+		id, err := e.store.AddItem(context.Background(), "a_chief", title, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	boat, map_, oars := add(`Paint "the" boat for @Canary`), add("Draw a map"), add("Buy oars")
+	next := e.watch()
+	hand := func(to, from, text string, want int, ids ...int64) *store.Message {
+		t.Helper()
+		var items []object
+		for _, id := range ids {
+			items = append(items, object{"id": id, "from": from})
+		}
+		m := &store.Message{}
+		e.call("POST", "/api/conversations/"+to+"/messages", object{"text": text, "todos": items}, m, want)
+		return m
+	}
+	command := func(chat string, id int64) string {
+		return fmt.Sprintf(`curl -sS -X PUT "%s/api/checklists/%s/%d?agent=$AGENTD_AGENT_ID"`, e.url, chat, id)
+	}
+
+	m := hand(c.ID, "a_chief", "@Canary go", 201, boat, map_)
+	if len(m.Todos) != 2 || m.Todos[0].From != "a_chief" || m.Todos[1].Title != "Draw a map" || m.Text != "@Canary go" {
+		t.Errorf("message = %+v", m)
+	}
+	next("the channel's list", func(u update) bool { return u.Type == "checklists" && len(u.Checklists[c.ID]) == 2 })
+	e.watch()("both lists", func(u update) bool {
+		return u.Type == "state" && len(u.Checklists["a_chief"]) == 1 && len(u.Checklists[c.ID]) == 2
+	})
+	text := e.accepted(m).Text
+	for _, part := range []string{"@Canary go\n\n[", `"Paint \"the\" boat for Canary": ` + command("ops", boat), `"Draw a map": ` + command("ops", map_)} {
+		if !strings.Contains(text, part) {
+			t.Errorf("%q is not in %q", part, text)
+		}
+	}
+	// The command works for a member as it stands there.
+	if code, _ := e.request("PUT", fmt.Sprintf("/api/checklists/ops/%d?agent=a_2", boat), "", "Sec-Fetch-Site", ""); code != 200 {
+		t.Errorf("ticking off = %d", code)
+	}
+
+	// Without text, to one agent, in a thread, and with the form that files need.
+	root := hand("a_2", "a_chief", "", 201, oars)
+	if text := e.accepted(root).Text; !strings.HasPrefix(text, "[The operator") || !strings.Contains(text, command("$AGENTD_AGENT_ID", oars)) {
+		t.Errorf("text = %q", text)
+	}
+	if quote, err := e.server.quote(context.Background(), root.ID); err != nil || !strings.Contains(quote, "Buy oars") {
+		t.Errorf("quote = %q, %v", quote, err)
+	}
+	form := func(todos string) (int, string) {
+		t.Helper()
+		body := "--x\r\nContent-Disposition: form-data; name=\"threadId\"\r\n\r\n" + root.ID +
+			"\r\n--x\r\nContent-Disposition: form-data; name=\"todos\"\r\n\r\n" + todos + "\r\n--x--\r\n"
+		return e.request("POST", "/api/conversations/a_2/messages", body, "Content-Type", "multipart/form-data; boundary=x")
+	}
+	if code, text := form(fmt.Sprintf(`[{"id":%d,"from":"a_2"}]`, oars)); code != 201 || !strings.Contains(text, "Buy oars") {
+		t.Errorf("form = %d %s", code, text)
+	}
+	if code, _ := form("oars"); code != 400 {
+		t.Errorf("broken form = %d", code)
+	}
+
+	hand("a_2", c.ID, "late", 409, boat) // Done already.
+	hand("a_2", "a_chief", "late", 409, map_)
+	hand("a_2", c.ID, "many", 400, make([]int64, maxHanded+1)...)
+	hand("a_2", c.ID, "", 400)
 }

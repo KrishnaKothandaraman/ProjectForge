@@ -134,6 +134,11 @@ curl -X PUT "http://127.0.0.1:7717/api/checklists/CHAT/TODO_ID?agent=$AGENTD_AGE
 
 `CHAT` is the agent's ID for its chat with you, or a channel's name without `#`.
 
+You can hand an open to-do to another chat: drag it from the list onto the chat, or use
+"Send to..." in its menu. It waits in the message box there until you send the message.
+Then it moves to the list of that chat, and the agents get its title and the command
+that marks it done.
+
 You and each agent have a profile: a tag, a full name, what to call you or it, a
 picture, a description, a personality and optionally a date of birth. Profiles are in
 AgentLens's database. Yours tells agents who they work for. This changes it, at once

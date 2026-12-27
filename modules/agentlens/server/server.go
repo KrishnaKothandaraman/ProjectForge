@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -297,11 +298,14 @@ func (s *Server) storePost(ctx context.Context, conversation string, p *post) (*
 	if strings.TrimSpace(p.Text) == "" {
 		p.Text = ""
 	}
-	if p.Text == "" && len(p.files) == 0 {
-		return nil, &requestError{http.StatusBadRequest, "a message needs text or a file"}
+	if p.Text == "" && len(p.files) == 0 && len(p.Todos) == 0 {
+		return nil, &requestError{http.StatusBadRequest, "a message needs text, a file or a to-do"}
 	}
 	if len(p.Text) > maxText {
 		return nil, &requestError{http.StatusBadRequest, "a message can have at most 100,000 characters"}
+	}
+	if len(p.Todos) > maxHanded {
+		return nil, &requestError{http.StatusBadRequest, fmt.Sprintf("a message can hand over at most %d to-dos", maxHanded)}
 	}
 	var root *store.Message
 	if p.ThreadID != "" {

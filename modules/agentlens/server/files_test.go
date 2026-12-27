@@ -116,7 +116,7 @@ func TestRefusedUploads(t *testing.T) {
 		`"big\" is larger than 25 MB`: func() (*store.Message, string) {
 			return e.upload(413, text, small, upload{"big", "", strings.Repeat("x", store.MaxFileSize+1)}, small)
 		},
-		"text or a file": func() (*store.Message, string) { return e.upload(400, map[string]string{"text": " "}) },
+		"text, a file or a to-do": func() (*store.Message, string) { return e.upload(400, map[string]string{"text": " "}) },
 		"100,000": func() (*store.Message, string) {
 			return e.upload(400, map[string]string{"text": strings.Repeat("x", maxText+1)}, small)
 		},

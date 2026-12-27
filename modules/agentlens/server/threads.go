@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,6 +24,9 @@ func (s *Server) quote(ctx context.Context, root string) (string, error) {
 	if quoted == "" {
 		for _, a := range m.Attachments {
 			quoted += a.Name + " "
+		}
+		for _, item := range m.Todos {
+			quoted += item.Title + " "
 		}
 	}
 	text := []rune(strings.Join(strings.Fields(strings.ReplaceAll(quoted, "@", "")), " "))
@@ -73,18 +77,24 @@ func (s *Server) readThread(w http.ResponseWriter, r *http.Request) {
 }
 
 // addOwn stores a message from the user, in the thread of root if it has one.
-func (s *Server) addOwn(ctx context.Context, conversation string, root *store.Message, p *post) (*store.Message, error) {
+func (s *Server) addOwn(ctx context.Context, conversation string, root *store.Message, p *post) (m *store.Message, err error) {
+	draft := store.Draft{Text: p.Text, Files: p.files, Todos: p.Todos}
+	var changed *store.Message
 	if root == nil {
-		m, err := s.store.AddOwn(ctx, conversation, p.Text, p.files...)
-		if err == nil {
-			s.publishMessage(m)
-		}
-		return m, err
+		m, err = s.store.AddOwn(ctx, conversation, draft)
+	} else {
+		m, changed, err = s.store.AddReply(ctx, root, draft)
 	}
-	m, changed, err := s.store.AddReply(ctx, root, p.Text, p.files...)
-	if err == nil {
-		s.publishMessage(m)
+	if gone := (*store.ItemGoneError)(nil); errors.As(err, &gone) {
+		return nil, &requestError{http.StatusConflict, gone.Error() + ". Remove it to send the message"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.publishMessage(m)
+	if changed != nil {
 		s.publishMessage(changed)
 	}
-	return m, err
+	s.publishHanded(ctx, m)
+	return m, nil
 }
