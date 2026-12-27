@@ -335,6 +335,11 @@ func (s *Store) Accept(ctx context.Context, id, agentdID string, recipients []Re
 	return accept(ctx, s.db, id, agentdID, recipients)
 }
 
+// Check reads from the database and says what is wrong with it, if anything.
+func (s *Store) Check(ctx context.Context) error {
+	return s.db.QueryRowContext(ctx, `SELECT sequence FROM cursor`).Scan(new(int64))
+}
+
 // Cursor returns the last applied event for an agentd, or 0 when it is not the
 // one we followed before.
 func (s *Store) Cursor(ctx context.Context, agentd string) (sequence int64, err error) {
