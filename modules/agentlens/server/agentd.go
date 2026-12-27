@@ -278,8 +278,7 @@ func toAgent(a *pb.Agent) Agent {
 		ID: a.Id, Name: a.Name, Description: a.Description, ParentID: a.ParentId,
 		State: states[a.State], StateReason: a.StateReason,
 		CostUSD: a.Usage.GetCostUsd(), SpentUSD: a.Usage.GetCostUsd() - a.CostUsdAtReset, BudgetUSD: a.Config.GetBudgetUsd(),
-		Deleted:     a.DeleteTime != nil,
-		Personality: a.Personality, Picture: pictureURL(a.Id, a.Picture.GetId()), extra: a.ExtraInstructions,
+		Deleted: a.DeleteTime != nil, extra: a.ExtraInstructions,
 		ContextTokens: a.ContextTokens, ContextWindow: a.ContextWindow, CompactWindow: compactWindow,
 		Compacting: compacting, created: createTime(a),
 	}
@@ -321,9 +320,9 @@ func (s *Server) setAgents(agents []*pb.Agent) {
 	defer s.mu.Unlock()
 	s.known = nil
 	for _, a := range agents {
-		agent, copied := s.adopt(a)
+		agent, ok := s.adopt(a)
 		s.known = append(s.known, agent)
-		if copied && !agent.Deleted && (agent.extra == nil || *agent.extra != instructions(agent)) {
+		if ok && !agent.Deleted && (agent.extra == nil || *agent.extra != instructions(agent)) {
 			s.outdate(agent.ID)
 		}
 	}
@@ -337,10 +336,10 @@ func (s *Server) applyLive(e *pb.Event) {
 	defer s.mu.Unlock()
 	switch k := e.Kind.(type) {
 	case *pb.Event_AgentChanged:
-		agent, copied := s.adopt(k.AgentChanged)
+		agent, ok := s.adopt(k.AgentChanged)
 		// Only if it has none: another AgentLens may have given it different ones,
 		// and the two must not go on replacing each other's.
-		if copied && !agent.Deleted && agent.extra == nil {
+		if ok && !agent.Deleted && agent.extra == nil {
 			s.outdate(agent.ID)
 		}
 		i := slices.IndexFunc(s.known, func(a Agent) bool { return a.ID == agent.ID })

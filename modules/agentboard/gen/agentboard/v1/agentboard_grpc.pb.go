@@ -26,7 +26,6 @@ const (
 	AgentService_DeleteAgent_FullMethodName           = "/agentboard.v1.AgentService/DeleteAgent"
 	AgentService_CompactAgent_FullMethodName          = "/agentboard.v1.AgentService/CompactAgent"
 	AgentService_UpdateAgent_FullMethodName           = "/agentboard.v1.AgentService/UpdateAgent"
-	AgentService_SetPicture_FullMethodName            = "/agentboard.v1.AgentService/SetPicture"
 	AgentService_SendMessage_FullMethodName           = "/agentboard.v1.AgentService/SendMessage"
 	AgentService_ReplyMessage_FullMethodName          = "/agentboard.v1.AgentService/ReplyMessage"
 	AgentService_GetMessage_FullMethodName            = "/agentboard.v1.AgentService/GetMessage"
@@ -59,8 +58,6 @@ type AgentServiceClient interface {
 	CompactAgent(ctx context.Context, in *CompactAgentRequest, opts ...grpc.CallOption) (*CompactAgentResponse, error)
 	// Changes an agent's settings. Same permission rule as StopAgent.
 	UpdateAgent(ctx context.Context, in *UpdateAgentRequest, opts ...grpc.CallOption) (*UpdateAgentResponse, error)
-	// Changes an agent's picture. Agents may also change their own.
-	SetPicture(ctx context.Context, in *SetPictureRequest, opts ...grpc.CallOption) (*SetPictureResponse, error)
 	// Durably queues a message for one or more agents. Returns once stored.
 	SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*SendMessageResponse, error)
 	// Answers a message. The reply goes to the original sender and carries the
@@ -150,16 +147,6 @@ func (c *agentServiceClient) UpdateAgent(ctx context.Context, in *UpdateAgentReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(UpdateAgentResponse)
 	err := c.cc.Invoke(ctx, AgentService_UpdateAgent_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentServiceClient) SetPicture(ctx context.Context, in *SetPictureRequest, opts ...grpc.CallOption) (*SetPictureResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SetPictureResponse)
-	err := c.cc.Invoke(ctx, AgentService_SetPicture_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -259,8 +246,6 @@ type AgentServiceServer interface {
 	CompactAgent(context.Context, *CompactAgentRequest) (*CompactAgentResponse, error)
 	// Changes an agent's settings. Same permission rule as StopAgent.
 	UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error)
-	// Changes an agent's picture. Agents may also change their own.
-	SetPicture(context.Context, *SetPictureRequest) (*SetPictureResponse, error)
 	// Durably queues a message for one or more agents. Returns once stored.
 	SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error)
 	// Answers a message. The reply goes to the original sender and carries the
@@ -306,9 +291,6 @@ func (UnimplementedAgentServiceServer) CompactAgent(context.Context, *CompactAge
 }
 func (UnimplementedAgentServiceServer) UpdateAgent(context.Context, *UpdateAgentRequest) (*UpdateAgentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateAgent not implemented")
-}
-func (UnimplementedAgentServiceServer) SetPicture(context.Context, *SetPictureRequest) (*SetPictureResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method SetPicture not implemented")
 }
 func (UnimplementedAgentServiceServer) SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SendMessage not implemented")
@@ -475,24 +457,6 @@ func _AgentService_UpdateAgent_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AgentService_SetPicture_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SetPictureRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentServiceServer).SetPicture(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentService_SetPicture_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentServiceServer).SetPicture(ctx, req.(*SetPictureRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _AgentService_SendMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SendMessageRequest)
 	if err := dec(in); err != nil {
@@ -628,10 +592,6 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateAgent",
 			Handler:    _AgentService_UpdateAgent_Handler,
-		},
-		{
-			MethodName: "SetPicture",
-			Handler:    _AgentService_SetPicture_Handler,
 		},
 		{
 			MethodName: "SendMessage",

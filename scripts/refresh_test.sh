@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests refresh.sh in a sandbox that hides the real installation. Needs bwrap.
-# The programs are text files, and sudo and systemctl are stand-ins.
+# The programs, sudo and systemctl are stand-ins.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -29,8 +29,8 @@ cat >"$box/bin/systemctl" <<'EOF'
 shift # --user
 case $1 in
 -q) [ -e "$UP/$3" ] ;;
-stop) shift; for s; do echo "stop $s" >>$LOG; rm -f "$UP/$s"; done ;;
-start) shift; for s; do echo "start $s" >>$LOG; [ "$s" = "${CRASH:-}" ] || touch "$UP/$s"; done ;;
+stop) shift; for s; do echo "stop $s" >>$LOG; rm -f "$UP/$s"; done; [ -z "${LATE:-}" ] || echo late >"$HOME/.agents/agentboard/agentd.db" ;;
+start) shift; for s; do [ "$s" != agentd ] || cat "$HOME/.agents/agentboard/saved-fields.json" >"$UP.saved" 2>/dev/null; echo "start $s" >>$LOG; [ "$s" = "${CRASH:-}" ] || touch "$UP/$s"; done ;;
 esac
 EOF
 printf '#!/bin/sh\n' >"$box/bin/sleep"
@@ -41,7 +41,12 @@ reset() {
 	rm -rf "$HOME" $run "$UP"
 	mkdir -p "$HOME/.agents/agentboard" "$HOME/.agents/agentlens" $run/agentlens-web/assets "$new/web/assets" "$UP"
 	touch "$UP/agentd" "$UP/agentlens" "$HOME/.agents/agentboard/agentd.db" "$HOME/.agents/agentlens/agentlens.db"
-	for name in agentd agentlens; do echo "old $name" >$run/$name; echo "new $name" >"$new/$name"; done
+	echo "old agentd" >$run/agentd
+	echo "old agentlens" >$run/agentlens
+	# The new agentd is content if the database has nothing that AgentLens lacks.
+	printf '#!/bin/sh\n# new\n[ "$1 $3" = "-db -check" ] && grep -q "receipt $(cat "$2")" "$4" && exit\necho "not copied" >&2; exit 1\n' >"$new/agentd"
+	printf '#!/bin/sh\n# new\n[ "$1 $2" = "saved-fields -db" ] && echo "receipt $(cat "$3")"\n' >"$new/agentlens"
+	chmod +x "$new/agentd" "$new/agentlens"
 	for name in old new; do
 		target=$run
 		[ $name = old ] || target=$new
@@ -93,10 +98,7 @@ reset; expect 0 "$all" "$both" "reload the page"
 expect_backup "./data/agentboard ./data/agentlens ./programs/agentctl ./programs/agentd ./programs/agentlens ./programs/web "
 [ ! -e $run/agentlens-web/assets/old.js ] || wrong "old web files are left"
 expect 0 "$all" "" "Nothing to do"
-reset; expect 0 "agentd agentctl " "stop agentd,start agentd," "Installed: agentd agentctl" --service agentd
-expect_backup "./data/agentboard ./programs/agentctl ./programs/agentd "
-expect 1 "agentd agentctl " "" "this works: sh .*refresh.sh --service agentlens$" --stack ui
-expect 0 "$all" "stop agentlens,start agentlens," "Restarted: agentlens" --service agentlens
+reset; expect 1 "" "" "this works: sh .*refresh.sh --stack backend$" --service agentd
 reset; expect 1 "" "" "this works: sh .*refresh.sh --stack backend$" --service agentlens --stack backend
 reset; expect 1 "" "" "this works: sh .*refresh.sh$" --service agentlens
 reset; expect 1 "" "" "this works: sh .*refresh.sh$" --stack ui
@@ -109,6 +111,9 @@ reset; fitting; expect 0 "agentd agentctl " "stop agentd,start agentd," Installe
 reset; fitting; expect 0 "agentlens agentlens-web " "stop agentlens,start agentlens," "reload the page" --service agentlens
 reset; fitting; expect 0 "agentlens " "stop agentlens,start agentlens," Installed --stack backend --service agentlens
 expect_backup "./data/agentlens ./programs/agentlens ./programs/versions "
+reset; fitting; expect 0 "agentd agentctl " "stop agentd,start agentd," "Installed: agentd agentctl" --service agentd
+expect_backup "./data/agentboard ./programs/agentctl ./programs/agentd ./programs/versions "
+expect 0 "$all" "stop agentlens,start agentlens," "Restarted: agentlens" --service agentlens
 reset; fitting; expect 0 "agentlens-web " "" "reload the page" --stack ui
 expect_backup "./programs/versions ./programs/web "
 reset; fitting; expect 0 "agentlens-web " "" "reload the page" --service agentlens --stack ui
@@ -129,6 +134,21 @@ reset; expect 1 "" "" "interrupts 1 running"
 ANSWER=y; reset; expect 0 "$all" "$both" Installed
 ANSWER=; reset; fitting; expect 0 "agentlens-web " "" Installed --stack ui
 unset RUNNING
+
+# agentd removes only what AgentLens has copied.
+saved=$HOME/.agents/agentboard/saved-fields.json
+reset; echo fox | tee "$HOME/.agents/agentboard/agentd.db" >"$HOME/.agents/agentlens/agentlens.db"
+expect 0 "$all" "$both" Installed
+[ "$(cat "$UP.saved")" = "receipt fox" ] || wrong "agentd did not get the receipt"
+[ ! -e "$saved" ] || wrong "the receipt is left"
+reset; echo fox >"$HOME/.agents/agentboard/agentd.db"; expect 1 "" "" "not copied"
+grep -q "would lose data. Nothing was changed" "$box/out" || wrong "no explanation"
+[ ! -e "$HOME/.agents/backups" ] || wrong "made a backup"
+export LATE=yes
+reset; expect 1 "" "$both" "a step failed" # It changed after the first check.
+unset LATE
+reset; rm "$new/agentlens"; fitting; expect 1 "" "" "has no agentlens" --service agentd
+reset; rm "$HOME/.agents/agentboard/agentd.db"; expect 0 "$all" "$both" Installed
 
 # Failures. What was stopped starts again.
 export FAIL

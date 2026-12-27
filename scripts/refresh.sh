@@ -6,6 +6,7 @@ run=/opt/apps/runtime
 state=$HOME/.agents
 release=$state/workspaces/pf003/release
 self=$0
+saved=$state/agentboard/saved-fields.json
 
 usage() {
 	cat <<EOF
@@ -57,6 +58,7 @@ after() {
 
 fits() {
 	[ "$(after "$1" agentd)" -ge "$(after "$1" agentlens_needs_agentd)" ] &&
+		[ "$(after "$1" agentlens)" -ge "$(after "$1" agentd_needs_agentlens)" ] &&
 		[ "$(after "$1" agentlens)" -ge "$(after "$1" web_needs_agentlens)" ]
 }
 
@@ -83,6 +85,14 @@ check_fit() {
 		agentd agentlens web:
 	EOF
 	fail "the parts in $release do not fit together either."
+}
+
+# check_saved FILE writes to FILE what AgentLens has copied from agentd, and fails if the
+# new agentd would remove something else from its database. It changes no database.
+check_saved() {
+	[ -f "$state/agentboard/agentd.db" ] || return 0
+	(umask 077; "$release/agentlens" saved-fields -db "$state/agentlens/agentlens.db" >"$1") &&
+		"$release/agentd" -db "$state/agentboard/agentd.db" -check "$1"
 }
 
 confirm_interruption() {
@@ -160,7 +170,16 @@ main() {
 	done
 	[ -n "$files" ] || { echo "Nothing to do."; exit; }
 	check_fit
-	if has "$files" agentd; then restart=" agentd"; confirm_interruption; fi
+	if has "$files" agentd; then
+		restart=" agentd"
+		[ -e "$release/agentlens" ] || fail "$release has no agentlens, which says what it has copied from agentd"
+		copied=$(mktemp)
+		if check_saved "$copied"; then rm -f "$copied"; else
+			rm -f "$copied"
+			fail "the new agentd would lose data. Nothing was changed."
+		fi
+		confirm_interruption
+	fi
 	if has "$files" agentlens; then restart="$restart agentlens"; fi
 
 	sudo -v || fail "nothing was changed."
@@ -179,7 +198,7 @@ main() {
 		[ "$file" = web ] || sudo chmod 755 "$target.new"
 	done
 	[ ! -f $run/versions ] || cp $run/versions "$backup/programs/"
-	merged=$(for key in agentd agentlens agentlens_needs_agentd web_needs_agentlens; do
+	merged=$(for key in agentd agentlens agentd_needs_agentlens agentlens_needs_agentd web_needs_agentlens; do
 		echo "$key=$(after "$parts" $key)"
 	done)
 
@@ -191,9 +210,11 @@ main() {
 			[ "$service" != agentd ] || data=agentboard
 			[ ! -d "$state/$data" ] || cp -r --reflink=auto "$state/$data" "$backup/data/"
 		done
+		# Again, now that nothing changes any more. agentd reads the file when it starts.
+		if has "$files" agentd; then check_saved "$saved"; fi
 	fi
-	# In the order agentd, agentlens, web: each still works with an older next
-	# one, so stopping halfway leaves parts that fit.
+	# In the order agentd, agentlens, web: each still runs with an older next one, so
+	# after stopping halfway the services start, and a second try completes it.
 	for file in $files; do
 		target=$(target_of "$file")
 		if [ "$file" = web ] && [ -e "$target" ]; then sudo mv "$target" "$target.old"; fi # mv cannot replace a directory.
@@ -209,6 +230,7 @@ main() {
 			systemctl --user -q is-active "$service" ||
 				{ echo "refresh: $service does not run. See: journalctl --user -u $service" >&2; exit 1; }
 		done
+		rm -f "$saved"
 	fi
 	echo "Installed:$files. Restarted:${restart:- nothing}."
 	echo "The previous version is in $backup"

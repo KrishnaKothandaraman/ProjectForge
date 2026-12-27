@@ -4,6 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/url"
+	"os"
 )
 
 // Profile describes the user or an agent to everyone.
@@ -91,3 +95,37 @@ func (s *Store) Picture(ctx context.Context, agentID string) (*Picture, error) {
 	}
 	return p, err
 }
+
+// CopiedPictures returns the agents that have a profile in a database, with the ID of
+// their picture if its content is there. It changes nothing and also reads databases
+// of older versions.
+func CopiedPictures(ctx context.Context, path string) (map[string]string, error) {
+	pictures := map[string]string{}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return pictures, nil
+	}
+	db, err := sql.Open("sqlite", fileURL(path)+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	found := 0
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name = 'profiles'`).Scan(&found); err != nil || found == 0 {
+		return pictures, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT agent_id, iif(length(picture) > 0, picture_id, '') FROM profiles WHERE agent_id != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var agent, picture string
+		if err := rows.Scan(&agent, &picture); err != nil {
+			return nil, err
+		}
+		pictures[agent] = picture
+	}
+	return pictures, rows.Err()
+}
+
+func fileURL(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }

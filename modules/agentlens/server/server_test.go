@@ -37,7 +37,6 @@ type fakeAgentd struct {
 	mu      sync.Mutex
 	changed *sync.Cond
 	root    string
-	dir     string // For pictures.
 	events  []*pb.Event
 	byKey   map[string]*pb.Message
 	refuse  error
@@ -102,15 +101,6 @@ func (f *fakeAgentd) SetSharedInstructions(_ context.Context, req *pb.SetSharedI
 	defer f.mu.Unlock()
 	f.shared = append(f.shared, req.Text)
 	return &pb.SetSharedInstructionsResponse{}, nil
-}
-
-func (f *fakeAgentd) SetPicture(_ context.Context, req *pb.SetPictureRequest) (*pb.SetPictureResponse, error) {
-	path := filepath.Join(f.dir, "new.png")
-	if err := os.WriteFile(path, req.GetData(), 0o600); err != nil {
-		return nil, err
-	}
-	a, err := f.change(&pb.Agent{Id: req.AgentId, Picture: &pb.Picture{Id: "p_" + string(req.GetData()), Type: "image/png", Path: path}})
-	return &pb.SetPictureResponse{Agent: a}, err
 }
 
 func (f *fakeAgentd) change(a *pb.Agent) (*pb.Agent, error) {
@@ -217,7 +207,6 @@ func start(t *testing.T) *env {
 
 func startWith(t *testing.T, agentd *fakeAgentd) *env {
 	t.Helper()
-	agentd.dir = t.TempDir()
 	st, err := store.Open(filepath.Join(t.TempDir(), "lens.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -412,22 +401,17 @@ func TestChatsBetweenAgents(t *testing.T) {
 
 func TestProfiles(t *testing.T) {
 	e := start(t)
-	path := filepath.Join(t.TempDir(), "fox.png")
-	if err := os.WriteFile(path, []byte("fox"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"a_fox", "a_svg", "a_lost"} {
+		e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: id, ParentId: "a_chief"}}})
 	}
-	add := func(id, mediaType, path string) {
-		e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{
-			Id: id, Picture: &pb.Picture{Id: "p_1", Type: mediaType, Path: path}}}})
-	}
-	add("a_fox", "image/png", path)
-	add("a_svg", "image/svg+xml", path)
-	add("a_lost", "image/png", path+"x")
-	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentChanged{AgentChanged: &pb.Agent{Id: "a_old"}}})
+	e.until("the agents", func() bool { return e.server.isKnown("a_lost") })
 	e.agentd.add(&pb.Event{Kind: &pb.Event_AgentDeletedId{AgentDeletedId: "a_lost"}})
-	e.until("the agents", func() bool {
-		return e.server.isKnown("a_old") && !e.server.isKnown("a_lost")
-	})
+	e.until("the deletion", func() bool { return !e.server.isKnown("a_lost") })
+	for id, mediaType := range map[string]string{"a_fox": "image/png", "a_svg": "image/svg+xml"} {
+		if err := e.store.SetPicture(context.Background(), id, store.Picture{ID: "p_1", Type: mediaType, Data: []byte("fox")}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	for target, want := range map[string]struct {
 		status int
@@ -436,8 +420,7 @@ func TestProfiles(t *testing.T) {
 		"a_fox/picture?v=p_1": {200, "private, max-age=31536000, immutable"},
 		"a_fox/picture?v=p_0": {200, "no-cache"},
 		"a_svg/picture":       {404, ""},
-		"a_lost/picture":      {404, ""},
-		"a_old/picture":       {404, ""},
+		"a_lost/picture":      {200, "no-cache"}, // Its chats remain.
 		"nobody/picture":      {404, ""},
 	} {
 		resp, err := http.Get(e.url + "/api/agents/" + target)
@@ -471,15 +454,11 @@ func TestProfiles(t *testing.T) {
 		t.Errorf("a change by an agent = %d", status)
 	}
 	check("PATCH", "a_lost", `{"personality":""}`, 404, `"error"`)
-	check("PUT", "a_fox/picture", "new", 200, `"picture":"/api/agents/a_fox/picture?v=p_new"`)
-	check("PUT", "a_fox/picture", "", 400, `"error"`)
-	check("PUT", "a_fox/picture", strings.Repeat("x", maxPictureSize+1), 400, "2 MB")
-	check("PUT", "a_lost/picture", "new", 404, `"error"`)
 	for code, want := range map[codes.Code]int{codes.InvalidArgument: 400, codes.AlreadyExists: 409, codes.NotFound: 404, codes.Unavailable: 502} {
 		e.agentd.mu.Lock()
 		e.agentd.refuse = status.Error(code, "no")
 		e.agentd.mu.Unlock()
-		check("PUT", "a_fox/picture", "new", want, `"error"`)
+		check("PATCH", "a_fox", `{"budgetUsd":1}`, want, `"error"`)
 	}
 }
 

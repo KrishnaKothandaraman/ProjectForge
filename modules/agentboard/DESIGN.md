@@ -38,8 +38,8 @@ copies onto replies without reading.
   name changes. `former_names` keeps the old one, so that `agentctl` can answer
   it with the new one. Agents learn of it without a turn of their own: those with a
   process from a line below the next message they get, others from their
-  instructions. The renamed agent gets new instructions, like after a change of
-  personality.
+  instructions. The renamed agent gets new instructions, like after any change of
+  them.
 - Maximum depth is 2: Administrator (0), lead (1), helper (2). Helpers cannot
   spawn.
 - Agents can stop or delete only their own descendants. The operator can stop
@@ -303,10 +303,6 @@ until they reset. Those are therefore only as fresh as the latest process start.
 - Database: `~/.agents/agentboard/agentd.db` (SQLite, WAL)
 - Attached files: `~/.agents/agentboard/attachments/<id>/<name>`. They are kept as
   long as the messages, which are never deleted.
-- Agents' pictures: `~/.agents/agentboard/pictures`. A new agent gets the built-in
-  one that the fewest others have. A picture of its own is deleted once replaced.
-  The built-in ones are faces named EYES-MOUTH, and `chief` for the Administrator.
-  On start, an agent whose built-in picture no longer exists gets a new one.
 - Tables: `agents`, `sessions`, `messages`, `deliveries`, `events`, `account_limits`,
   `schedules`, `runs`, `shared_instructions`
 - Every change is written with its event in one transaction, so a client that
@@ -321,8 +317,13 @@ until they reset. Those are therefore only as fresh as the latest process start.
   `extra_instructions` in `UpdateAgent` for one. Both are optional and only for the
   operator. They are stored, so agents have them while that program is down, and they
   leave the `system_prompt` given at spawn alone.
-- `personality` is on its way out. It is ignored once an agent has
-  `extra_instructions`, even empty ones.
+- Agents have no pictures or personalities here; those belong to programs on top. Older
+  databases may still have them. agentd refuses to start on such a database, and leaves
+  it unchanged, unless `saved-fields.json` next to it lists every value as copied:
+  `{"AGENT_ID": {"personality": true, "picture": "PICTURE_ID"}}`. The program that has
+  the copies writes that file. Then agentd removes the values. `agentd -check FILE`
+  only tells whether a file is complete, also while agentd is running. Picture files
+  in `~/.agents/agentboard/pictures` stay, but nothing uses them any more.
 - A resumed agent gets the current instructions, not those it started with, so
   updates to agentd reach existing agents once their process restarts.
 - Idle processes are unloaded after a while and resumed by the next message.

@@ -2,11 +2,8 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"projectforge/modules/agentlens/store"
 )
@@ -17,7 +14,7 @@ type Me struct {
 	Picture string `json:"picture"`        // URL, or empty while there is none.
 }
 
-// pictureTypes are the ones that agentd takes for agents too.
+// pictureTypes are the ones that a profile picture can have.
 var pictureTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 func (s *Server) me(ctx context.Context) (*Me, error) {
@@ -34,17 +31,11 @@ func (s *Server) putMyPicture(w http.ResponseWriter, r *http.Request) {
 	if !fromOperator(w, r) {
 		return
 	}
-	data, ok := readPicture(w, r)
+	picture, ok := readPicture(w, r)
 	if !ok {
 		return
 	}
-	mediaType := http.DetectContentType(data)
-	if !slices.Contains(pictureTypes, mediaType) {
-		respondError(w, http.StatusBadRequest, "a picture must be a PNG, JPEG, GIF or WebP image")
-		return
-	}
-	hash := sha256.Sum256(data)
-	me, err := s.setMyPicture(r.Context(), store.Picture{ID: hex.EncodeToString(hash[:8]), Type: mediaType, Data: data})
+	me, err := s.setMyPicture(r.Context(), picture)
 	if err != nil {
 		slog.Error("store the user's picture", "error", err)
 		respondError(w, http.StatusInternalServerError, "could not store the picture")

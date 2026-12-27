@@ -36,10 +36,16 @@ func main() {
 		}
 		return
 	}
-	home, _ := os.UserHomeDir()
+	if len(os.Args) > 1 && os.Args[1] == "saved-fields" {
+		if err := savedFields(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentlens:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	port := flag.Int("port", 7717, "port on 127.0.0.1")
 	socket := flag.String("agentd", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "agentboard", "agentd.sock"), "agentd's unix socket")
-	database := flag.String("db", filepath.Join(home, ".agents", "agentlens", "agentlens.db"), "SQLite database")
+	database := flag.String("db", defaultDatabase(), "SQLite database")
 	app := flag.String("web", "/opt/apps/runtime/agentlens-web", "directory with the built web app")
 	agendas := flag.String("todos", "", "directory with the todos, next to their workspaces (default ~/.agents/todos)")
 	login := ""
@@ -54,6 +60,11 @@ func main() {
 		slog.Error("agentlens failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+func defaultDatabase() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".agents", "agentlens", "agentlens.db")
 }
 
 func run(ctx context.Context, port int, socket, database, app, agendas, name string) error {

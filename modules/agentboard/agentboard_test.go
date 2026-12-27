@@ -3,7 +3,6 @@ package agentboard_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -1271,53 +1270,6 @@ func TestRename(t *testing.T) {
 	}
 }
 
-func TestPersonality(t *testing.T) {
-	t.Parallel()
-	e := start(t)
-	lead := e.spawn(e.ctx, "Lead", nil)
-	set := func(ctx context.Context, a *pb.Agent, text string, want codes.Code) {
-		t.Helper()
-		_, err := e.agents.UpdateAgent(ctx, &pb.UpdateAgentRequest{AgentId: a.Id, Personality: &text})
-		e.code(err, want)
-	}
-	first := e.pid(lead)
-	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
-	set(e.as(e.chief), lead, "  Dry wit \n", codes.OK)
-	if p := e.get(lead).Personality; p != "Dry wit" {
-		t.Errorf("personality = %q", p)
-	}
-	second := e.pid(lead)
-	if first == second {
-		t.Error("an idle agent kept its old instructions")
-	}
-	set(e.ctx, lead, "Dry wit", codes.OK)
-	_, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id})
-	e.check(err)
-	if third := e.pid(lead); third != second {
-		t.Error("restarted without a change")
-	}
-
-	// A running turn finishes first.
-	done := filepath.Join(e.dir, "done")
-	m := e.send("!sh sleep 0.5; echo $PPID > "+done, lead)
-	e.untilState(lead, pb.AgentState_AGENT_STATE_RUNNING)
-	set(e.ctx, lead, "", codes.OK)
-	e.untilDelivery(m, pb.DeliveryState_DELIVERY_STATE_READ)
-	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
-	if during, err := os.ReadFile(done); err != nil || string(during) != second {
-		t.Errorf("the turn did not finish in its process: %q, %v", during, err)
-	}
-	if e.pid(lead) == second {
-		t.Error("a busy agent kept its old instructions")
-	}
-
-	set(e.as(lead), lead, "x", codes.PermissionDenied)
-	set(e.as(lead), e.chief, "x", codes.PermissionDenied)
-	set(e.ctx, &pb.Agent{Id: "nope"}, "x", codes.NotFound)
-	set(e.ctx, lead, strings.Repeat("é", 10_000), codes.OK)
-	set(e.ctx, lead, strings.Repeat("é", 10_001), codes.InvalidArgument)
-}
-
 func TestInstructions(t *testing.T) {
 	t.Parallel()
 	e := start(t)
@@ -1365,119 +1317,30 @@ func TestInstructions(t *testing.T) {
 	share(e.ctx, " For all.", codes.OK)
 	restarted(false)
 
+	_, err := e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: lead.Id})
+	e.check(err)
+	restarted(false)
+
+	// A running turn finishes first.
+	done := filepath.Join(e.dir, "done")
+	m := e.send("!sh sleep 0.5; echo $PPID > "+done, lead)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_RUNNING)
+	set(e.ctx, "", codes.OK)
+	e.untilDelivery(m, pb.DeliveryState_DELIVERY_STATE_READ)
+	e.untilState(lead, pb.AgentState_AGENT_STATE_IDLE)
+	if during, err := os.ReadFile(done); err != nil || string(during) != last {
+		t.Errorf("the turn did not finish in its process: %q, %v", during, err)
+	}
+	restarted(true)
+
+	_, err = e.agents.UpdateAgent(e.ctx, &pb.UpdateAgentRequest{AgentId: "nope", ExtraInstructions: new("x")})
+	e.code(err, codes.NotFound)
 	long := strings.Repeat("é", 50_001)
 	set(e.ctx, long, codes.InvalidArgument)
 	share(e.ctx, long, codes.InvalidArgument)
 	for _, agent := range []*pb.Agent{lead, e.chief} {
 		set(e.as(agent), "x", codes.PermissionDenied)
 		share(e.as(agent), "x", codes.PermissionDenied)
-	}
-}
-
-func TestPictures(t *testing.T) {
-	t.Parallel()
-	e := start(t)
-	if name := e.get(e.chief).Picture.GetName(); name != "chief" {
-		t.Errorf("chief has %q", name)
-	}
-	seen := map[string]bool{}
-	var lead, other *pb.Agent
-	for i := range 63 {
-		lead, other = e.spawn(e.ctx, fmt.Sprint("Agent ", i), nil), lead
-		seen[lead.Picture.GetName()] = true
-		if _, err := os.Stat(lead.Picture.GetPath()); err != nil {
-			t.Error(err)
-		}
-	}
-	if len(seen) != 63 || seen["chief"] {
-		t.Errorf("63 agents have %d pictures: %v", len(seen), seen)
-	}
-
-	set := func(ctx context.Context, a *pb.Agent, req *pb.SetPictureRequest, want codes.Code) *pb.Picture {
-		t.Helper()
-		req.AgentId = a.Id
-		resp, err := e.agents.SetPicture(ctx, req)
-		e.code(err, want)
-		return resp.GetAgent().GetPicture()
-	}
-	image := func(data string) *pb.SetPictureRequest {
-		return &pb.SetPictureRequest{Picture: &pb.SetPictureRequest_Data{Data: []byte(data)}}
-	}
-	named := func(name string) *pb.SetPictureRequest {
-		return &pb.SetPictureRequest{Picture: &pb.SetPictureRequest_Name{Name: name}}
-	}
-	gif := set(e.as(lead), lead, image("GIF89a first"), codes.OK)
-	if data, err := os.ReadFile(gif.Path); err != nil || string(data) != "GIF89a first" || gif.Type != "image/gif" || gif.Name != "" {
-		t.Errorf("own picture = %v, %q, %v", gif, data, err)
-	}
-	face := set(e.as(e.chief), lead, named("Shades-Grin"), codes.OK)
-	if _, err := os.Stat(gif.Path); !os.IsNotExist(err) {
-		t.Error("the replaced picture is still there:", err)
-	}
-	set(e.ctx, lead, image("\x89PNG\r\n\x1a\n"), codes.OK)
-	if _, err := os.Stat(face.Path); err != nil {
-		t.Error("a built-in picture was removed:", err)
-	}
-	set(e.ctx, lead, image("<svg xmlns='http://www.w3.org/2000/svg'/>"), codes.InvalidArgument)
-	set(e.ctx, lead, image("GIF89a"+strings.Repeat("x", 2<<20)), codes.InvalidArgument)
-	set(e.ctx, lead, named("dragon"), codes.InvalidArgument)
-	set(e.ctx, lead, &pb.SetPictureRequest{}, codes.InvalidArgument)
-	set(e.as(lead), other, named("shades-grin"), codes.PermissionDenied)
-
-	for _, eyes := range []string{"dots", "happy", "wink", "big", "stars", "sleepy", "side", "glasses", "shades"} {
-		for _, mouth := range []string{"smile", "grin", "smirk", "tongue", "oh", "teeth", "flat"} {
-			if !seen[eyes+"-"+mouth] {
-				t.Errorf("no agent got %s-%s", eyes, mouth)
-			}
-		}
-	}
-
-	// Agents from before there were pictures get one, and so do those whose built-in
-	// picture no longer exists. The others keep theirs.
-	first, err := e.agents.ListAgents(e.ctx, &pb.ListAgentsRequest{})
-	e.check(err)
-	e.stop()
-	st, err := store.Open(e.database())
-	e.check(err)
-	old, err := st.Agent(e.ctx, other.Id)
-	e.check(err)
-	old.Picture = nil
-	gone := map[string]bool{other.Id: true, e.chief.Id: true}
-	chief, err := st.Agent(e.ctx, e.chief.Id)
-	e.check(err)
-	chief.Picture = &pb.Picture{Id: "p_commander-eagle_0", Name: "commander-eagle", Type: "image/png", Path: "/gone.png"}
-	e.check(st.Tx(e.ctx, func(q *store.Queries) error {
-		for _, a := range first.Agents[1:4] {
-			if a.Id == other.Id || a.Id == lead.Id {
-				continue
-			}
-			gone[a.Id] = true
-			a.Picture = &pb.Picture{Id: "p_fox_0", Name: "fox", Type: "image/png", Path: "/gone.png"}
-			if err := q.PutAgent(e.ctx, a); err != nil {
-				return err
-			}
-		}
-		return errors.Join(q.PutAgent(e.ctx, old), q.PutAgent(e.ctx, chief))
-	}))
-	e.check(st.Close())
-	e.serve()
-	now := map[string]bool{}
-	for _, a := range first.Agents {
-		p := e.get(a).Picture
-		if _, err := os.Stat(p.GetPath()); err != nil {
-			t.Errorf("%s: %v", a.Name, err)
-		}
-		if gone[a.Id] {
-			if p.Name == "" || (p.Name == "chief") != (a.Id == e.chief.Id) || now[p.Name] {
-				t.Errorf("%s got %v", a.Name, p)
-			}
-			now[p.Name] = true
-		} else if !proto.Equal(p, a.Picture) {
-			t.Errorf("%s had %v and has %v", a.Name, a.Picture, p)
-		}
-	}
-	if len(gone) < 4 || e.get(lead).Picture.GetName() != "" {
-		t.Errorf("%d replaced; own picture %v", len(gone), e.get(lead).Picture)
 	}
 }
 
@@ -1673,17 +1536,6 @@ func TestAgentctl(t *testing.T) {
 	id := strings.Fields(run("Sent m_", "send", "--to", "Administrator,@Project X Helper", "--context", "#x", "-"))[1]
 	run("from stdin", "show", id)
 	run("Sent m_", "reply", id, "answer")
-	run("changed the picture of Project X Lead", "picture", "--agent", "Project X Lead", "shades-grin")
-	gif := filepath.Join(t.TempDir(), "me.gif")
-	e.check(os.WriteFile(gif, []byte("GIF89a"), 0o600))
-	run("changed the picture of Project X Lead", "picture", "--file", gif, "--agent", "Project X Lead")
-	fail(1, "Eyes: dots, happy", "picture", "--agent", "Project X Lead", "dragon")
-	fail(1, "not an image file", "picture", "--agent", "Project X Lead", "--file", filepath.Dir(gif))
-	fail(1, "no such file", "picture", "--agent", "Project X Lead", "--file", gif+"x")
-	fail(1, "no agent", "picture", "--agent", "nobody", "shades-grin")
-	fail(2, "", "picture", "shades-grin", "--file", gif)
-	e.check(os.Truncate(gif, 2<<20+1))
-	fail(1, "larger than 2 MB", "picture", "--agent", "Project X Lead", "--file", gif)
 	file := filepath.Join(t.TempDir(), "shot.png")
 	e.check(os.WriteFile(file, []byte("x"), 0o600))
 	t.Chdir(filepath.Dir(file)) // Relative paths are the caller's.

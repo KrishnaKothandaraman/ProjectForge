@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -60,15 +58,21 @@ func (s *Server) person(ctx context.Context) (store.Profile, error) {
 	return *p, nil
 }
 
-// adopt copies what agentd still keeps of an agent's profile, and returns the agent
-// with its profile. If copying fails, agentd's values remain in use. s.mu must be
-// held.
-func (s *Server) adopt(a *pb.Agent) (agent Agent, copied bool) {
+// adopt returns an agent with its profile, and makes one if it has none. ok is false if
+// the database failed. s.mu must be held.
+func (s *Server) adopt(a *pb.Agent) (agent Agent, ok bool) {
 	agent = toAgent(a)
-	p, err := s.copyProfile(s.shutdown, a)
+	p, err := s.ensureProfile(s.shutdown, a.Id)
+	if err == nil && p.PictureID == "" {
+		var face store.Picture
+		if face, err = s.newFace(s.shutdown, a.ParentId == ""); err == nil {
+			err = s.store.SetPicture(s.shutdown, a.Id, face)
+			p.PictureID = face.ID
+		}
+	}
 	if err != nil {
 		if s.shutdown.Err() == nil {
-			slog.Error("copy a profile from agentd", "agent", a.Id, "error", err)
+			slog.Error("read or make a profile", "agent", a.Id, "error", err)
 		}
 		return agent, false
 	}
@@ -76,31 +80,14 @@ func (s *Server) adopt(a *pb.Agent) (agent Agent, copied bool) {
 	return agent, true
 }
 
-func (s *Server) copyProfile(ctx context.Context, a *pb.Agent) (*store.Profile, error) {
-	p, err := s.store.Profile(ctx, a.Id)
-	if err != nil {
-		return nil, err
+// ensureProfile returns an agent's profile, after making one if necessary.
+func (s *Server) ensureProfile(ctx context.Context, agentID string) (*store.Profile, error) {
+	p, err := s.store.Profile(ctx, agentID)
+	if err == nil && p == nil {
+		p = &store.Profile{AgentID: agentID}
+		err = s.store.PutProfile(ctx, p)
 	}
-	if p == nil {
-		p = &store.Profile{AgentID: a.Id, Personality: a.Personality}
-		if err := s.store.PutProfile(ctx, p); err != nil {
-			return nil, err
-		}
-	}
-	if a.Picture != nil && a.Picture.Id != p.PictureID {
-		data, err := os.ReadFile(a.Picture.Path)
-		if errors.Is(err, fs.ErrNotExist) {
-			// There is nothing to copy. Trying again would not help.
-			slog.Error("picture is missing", "agent", a.Id, "error", err)
-		} else if err != nil {
-			return nil, err
-		}
-		if err := s.store.SetPicture(ctx, a.Id, store.Picture{ID: a.Picture.Id, Type: a.Picture.Type, Data: data}); err != nil {
-			return nil, err
-		}
-		p.PictureID = a.Picture.Id
-	}
-	return p, nil
+	return p, err
 }
 
 // outdate has instructions sent to agentd: an agent's, or the shared ones for "".
@@ -117,11 +104,13 @@ func (s *Server) outdate(agentID string) {
 // them, so agents also have them while AgentLens is down.
 func (s *Server) sendInstructions(ctx context.Context) error {
 	for {
+		// Under the same lock as changes, or one made in between would not be sent.
+		s.mu.Lock()
 		person, err := s.person(ctx)
 		if err != nil {
+			s.mu.Unlock()
 			return err
 		}
-		s.mu.Lock()
 		outdated, texts := s.outdated, map[string]string{}
 		s.outdated = map[string]bool{}
 		for _, a := range s.known {
@@ -197,8 +186,10 @@ Your chat with the operator and each channel have their own to-do list, for idea
 - Add one: the same with --data-urlencode "title=TITLE".
 - Mark one done: curl -sS -X PUT "%[3]s/api/checklists/CHAT/TODO_ID?agent=$AGENTD_AGENT_ID".
 
-Your profile picture is what others see next to your messages, and the one part of your profile that you may change. Do it when asked, or when another suits you better: agentctl picture shades-grin takes a built-in face, named EYES-MOUTH (eyes: dots, happy, wink, big, stars, sleepy, side, glasses, shades; mouths: smile, grin, smirk, tongue, oh, teeth, flat), agentctl picture --file PATH an image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square).`,
-		who, call, s.URL)
+Your profile picture is what others see next to your messages, and the one part of your profile that you may change. Do it when asked, or when another suits you better.
+- A built-in face, named EYES-MOUTH (eyes: %[4]s; mouths: %[5]s): curl -sS -X PUT "%[3]s/api/agents/$AGENTD_AGENT_ID/picture?agent=$AGENTD_AGENT_ID&face=shades-grin"
+- An image of your own (PNG, JPEG, GIF or WebP, up to 2 MB, best square): curl -sS -T PATH "%[3]s/api/agents/$AGENTD_AGENT_ID/picture?agent=$AGENTD_AGENT_ID"`,
+		who, call, s.URL, faceEyes, faceMouths)
 }
 
 // callName is what to call the user in a sentence.
@@ -222,12 +213,14 @@ func mention(name string) string {
 // command, which agents cannot use. There is no login, so this keeps agents from
 // changing profiles by mistake, not from pretending to be a browser.
 func fromOperator(w http.ResponseWriter, r *http.Request) bool {
-	if fromBrowser(r) || r.Header.Get(CommandHeader) != "" {
+	if byOperator(r) {
 		return true
 	}
 	respondError(w, http.StatusForbidden, "only the operator can change this, in the web app or with the agentlens profile command")
 	return false
 }
+
+func byOperator(r *http.Request) bool { return fromBrowser(r) || r.Header.Get(CommandHeader) != "" }
 
 func fromBrowser(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Origin") != ""
@@ -425,12 +418,9 @@ func (s *Server) changeProfile(ctx context.Context, agentID string, c profileCha
 	if c.Tag != nil && slices.ContainsFunc(s.known, func(a Agent) bool { return !a.Deleted && strings.EqualFold(a.Name, *c.Tag) }) {
 		return true, nil
 	}
-	p, err := s.store.Profile(ctx, agentID)
+	p, err := s.ensureProfile(ctx, agentID)
 	if err != nil {
 		return false, err
-	}
-	if p == nil {
-		p = &store.Profile{AgentID: agentID}
 	}
 	for to, from := range map[*string]*string{&p.Tag: c.Tag, &p.Name: c.Name, &p.Description: c.Description, &p.Personality: c.Personality, &p.BirthDate: c.BirthDate} {
 		if from != nil {

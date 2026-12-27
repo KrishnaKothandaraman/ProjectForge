@@ -6,6 +6,7 @@ go_library(
         "agentd.go",
         "channels.go",
         "checklists.go",
+        "faces.go",
         "files.go",
         "health.go",
         "me.go",
@@ -17,6 +18,7 @@ go_library(
         "subscriptions.go",
         "threads.go",
     ],
+    embedsrcs = glob(["faces/*.png"]),
     importpath = "projectforge/modules/agentlens/server",
     visibility = ["//visibility:public"],
     deps = [
@@ -35,6 +37,7 @@ go_test(
     srcs = [
         "channels_test.go",
         "checklists_test.go",
+        "faces_test.go",
         "files_test.go",
         "health_test.go",
         "me_test.go",
