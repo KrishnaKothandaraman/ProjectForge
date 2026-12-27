@@ -145,6 +145,7 @@ func New(ctx context.Context, st *store.Store, agents pb.AgentServiceClient, tas
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", s.events)
+	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.listMessages)
 	mux.HandleFunc("POST /api/conversations/{id}/messages", s.postMessage)
 	mux.HandleFunc("PUT /api/conversations/{id}/read", s.readChat)
