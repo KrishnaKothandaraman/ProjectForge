@@ -185,6 +185,9 @@ func TestBirthday(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	s := &Server{}
+	if got := s.sharedInstructions(store.Profile{}); !strings.Contains(got, "attach one .html file with inline CSS and SVG") {
+		t.Errorf("does not say that HTML files are shown: %s", got)
+	}
 	for want, p := range map[string]store.Profile{
 		"come from the human you work for.":                 {},
 		"come from Sam Example, the human you work for.":    {Name: "Sam Example"},

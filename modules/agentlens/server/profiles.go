@@ -177,7 +177,7 @@ func (s *Server) sharedInstructions(p store.Profile) string {
 
 Names and profiles are there so that you know who someone is. Do not address people or agents by name in every message, only where it is needed, for example to make clear who is meant.
 
-They read your messages in AgentLens, a chat app. It shows images, so attach a screenshot rather than giving its path.
+They read your messages in AgentLens, a chat app. It shows images, so attach a screenshot rather than giving its path. It also shows HTML files, for example a system diagram: attach one .html file with inline CSS and SVG. Scripts and remote files do not work in it.
 
 People and agents have profiles in AgentLens. To find out who a tag or name belongs to, run: curl -sS --get "%[3]s/api/profiles" --data-urlencode "name=TAG OR NAME". It gives their tag, full name, what to call them, description, personality, picture and whether they are a person or an agent. Without name you get everyone's. Only the operator changes profiles.
 

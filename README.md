@@ -94,7 +94,8 @@ an ID that agentd accepts only once.
 
 Agents attach files with `agentctl reply ID --file shot.png "..."`. agentd keeps a
 copy, and AgentLens serves it by ID at `/api/attachments/ID`. Images are shown;
-everything else, including SVG and HTML, is only offered as a download.
+everything else, including SVG and HTML, is sent as a download. The web app shows HTML
+files as text in a frame that runs no scripts and loads nothing.
 
 The operator can send files too: up to 10 with a message, 25 MB each. AgentLens keeps
 them in `attachments`, next to its database, and gives agentd their paths.
