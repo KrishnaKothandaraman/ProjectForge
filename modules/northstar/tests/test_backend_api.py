@@ -479,6 +479,28 @@ class BackendApiTest(unittest.TestCase):
         october_entry = next(entry for entry in persisted.cashflowEntries if entry.scheduledFor == date(2026, 10, 1))
         self.assertEqual((october_entry.date, october_entry.amount, october_entry.currency.value), (date(2026, 10, 3), 950, "USD"))
 
+    def test_recurring_plan_can_be_changed_and_stopped_without_losing_outcomes(self) -> None:
+        created = self.client.post("/api/recurring-investments", json={
+            "entry": {"profileId": 1, "date": "2026-09-01", "amount": 1000, "currency": "GBP", "kind": "savings", "holdingId": 101},
+            "schedule": {"startDate": "2026-09-01", "dayOfMonth": 1},
+        })
+        plan = f"/api/recurring-investments/{created.json['investment']['id']}"
+
+        changed = self.client.patch(plan, json={"amount": 1200, "dayOfMonth": 15, "endDate": "2026-10-20"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual((changed.json["amount"], changed.json["dayOfMonth"], changed.json["endDate"]), (1200, 15, "2026-10-20"))
+
+        repeated = self.client.post(f"{plan}/occurrences/2026-09-15/skip", json={"reason": "Already paid"})
+        self.assertIn("already has an outcome", repeated.json["error"])
+        october = self.client.post(f"{plan}/occurrences/2026-10-15/skip", json={"reason": "Holiday"})
+        self.assertEqual((october.status_code, october.json["expectedAmount"]), (201, 1200))
+        stopped = self.client.post(f"{plan}/occurrences/2026-11-15/skip", json={"reason": "Stopped"})
+        self.assertIn("outside", stopped.json["error"])
+
+        self.assertEqual(self.client.patch(plan, json={"amount": 1200, "dayOfMonth": 15, "endDate": "2026-08-01"}).status_code, 400)
+        self.assertEqual(self.client.patch("/api/recurring-investments/unknown", json={"amount": 1, "dayOfMonth": 1}).status_code, 400)
+        self.assertEqual(len(self.store.get_cashflow_data().recurringInvestmentOccurrences), 2)
+
     def test_deleting_a_recurring_saving_removes_its_completed_outcome(self) -> None:
         created = self.client.post("/api/recurring-investments", json={
             "entry": {"profileId": 1, "date": "2026-09-01", "amount": 1000, "currency": "GBP", "kind": "savings", "holdingId": 101},

@@ -38,6 +38,7 @@ from backend.models import (
     RecurringInvestmentOccurrenceStatus,
     RecurringInvestmentSkipInput,
     RecurringInvestmentStatus,
+    RecurringInvestmentUpdateInput,
     RecurringSavingsInput,
     RecurringSavingsResult,
 )
@@ -366,6 +367,12 @@ class FileFinanceStore:
     def _scheduled_date(investment: RecurringInvestment, year: int, month: int) -> date:
         return date(year, month, min(investment.dayOfMonth, monthrange(year, month)[1]))
 
+    @staticmethod
+    def _has_outcome(cashflow: CashflowData, investment_id: str, scheduled_for: date) -> bool:
+        """A plan has one outcome a month, also after its payment day has changed."""
+        month = (scheduled_for.year, scheduled_for.month)
+        return any(row.recurringInvestmentId == investment_id and (row.scheduledFor.year, row.scheduledFor.month) == month for row in cashflow.recurringInvestmentOccurrences)
+
     def _require_recurring_occurrence(
         self,
         cashflow: CashflowData,
@@ -436,6 +443,17 @@ class FileFinanceStore:
         return RecurringSavingsResult(investment=investment, occurrence=occurrence, entry=entry)
 
     @_one_at_a_time
+    def update_recurring_investment(self, investment_id: str, update: RecurringInvestmentUpdateInput) -> RecurringInvestment:
+        cashflow = self.get_cashflow_data()
+        index = next((index for index, row in enumerate(cashflow.recurringInvestments) if row.id == investment_id), None)
+        if index is None:
+            raise ValueError("Recurring investment does not exist")
+        saved = RecurringInvestment(**{**cashflow.recurringInvestments[index].model_dump(), **update.model_dump()})
+        cashflow.recurringInvestments[index] = saved
+        self._write_json(self._cashflow_path, cashflow)
+        return saved
+
+    @_one_at_a_time
     def complete_recurring_investment(
         self,
         investment_id: str,
@@ -446,7 +464,7 @@ class FileFinanceStore:
         cashflow = self.get_cashflow_data()
         financial = self.get_financial_data()
         investment = self._require_recurring_occurrence(cashflow, investment_id, scheduled_for)
-        if any(row.recurringInvestmentId == investment_id and row.scheduledFor == scheduled_for for row in cashflow.recurringInvestmentOccurrences):
+        if self._has_outcome(cashflow, investment_id, scheduled_for):
             raise ValueError("Recurring investment occurrence already has an outcome")
         entry_input = CashflowEntryInput(
             profileId=investment.profileId,
@@ -482,7 +500,7 @@ class FileFinanceStore:
         """Persist an explicit skipped outcome without creating a cash-flow entry."""
         cashflow = self.get_cashflow_data()
         investment = self._require_recurring_occurrence(cashflow, investment_id, scheduled_for)
-        if any(row.recurringInvestmentId == investment_id and row.scheduledFor == scheduled_for for row in cashflow.recurringInvestmentOccurrences):
+        if self._has_outcome(cashflow, investment_id, scheduled_for):
             raise ValueError("Recurring investment occurrence already has an outcome")
         occurrence = RecurringInvestmentOccurrence(
             id=f"{investment_id}:{scheduled_for.isoformat()}",

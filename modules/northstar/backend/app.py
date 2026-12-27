@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from flask import Flask, jsonify, request
 from pydantic import ValidationError
 
-from backend.models import CashflowEntryInput, CashflowImportResult, CashflowKind, CashflowMarkInput, CurrencyCode, ExpenseCategoryOrderInput, HoldingMarkInput, HoldingMarksReplaceInput, HoldingOrderInput, HoldingUpdateInput, PlanningKnobsInput, RecurringInvestmentCompletionInput, RecurringInvestmentSkipInput, RecurringSavingsInput
+from backend.models import CashflowEntryInput, CashflowImportResult, CashflowKind, CashflowMarkInput, CurrencyCode, ExpenseCategoryOrderInput, HoldingMarkInput, HoldingMarksReplaceInput, HoldingOrderInput, HoldingUpdateInput, PlanningKnobsInput, RecurringInvestmentCompletionInput, RecurringInvestmentSkipInput, RecurringInvestmentUpdateInput, RecurringSavingsInput
 from backend.utils.exchange_rates import ExchangeRateError, ExchangeRateProvider, FrankfurterExchangeRateProvider
 from backend.utils.data_dir import data_dir
 from backend.utils.data_files import describe
@@ -154,6 +154,14 @@ def create_app(store: FinanceStore | None = None, rate_provider: ExchangeRatePro
         try:
             recurring = RecurringSavingsInput.model_validate(request.get_json())
             return document_response(finance_store.create_recurring_savings(recurring)), 201
+        except (ValidationError, ValueError) as error:
+            return write_error(error)
+
+    @app.patch("/api/recurring-investments/<investment_id>")
+    def update_recurring_investment(investment_id: str):
+        try:
+            update = RecurringInvestmentUpdateInput.model_validate(request.get_json())
+            return document_response(finance_store.update_recurring_investment(investment_id, update))
         except (ValidationError, ValueError) as error:
             return write_error(error)
 

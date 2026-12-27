@@ -38,6 +38,7 @@ from backend.models.models import (
     RecurringInvestmentScheduleInput,
     RecurringInvestmentSkipInput,
     RecurringInvestmentStatus,
+    RecurringInvestmentUpdateInput,
     RecurringSavingsInput,
     RecurringSavingsResult,
 )
@@ -52,5 +53,5 @@ __all__ = [
     "ProfileHoldingOrder", "ProfileHoldingOrderData",
     "RecurringInvestment", "RecurringInvestmentCompletionInput", "RecurringInvestmentOccurrence",
     "RecurringInvestmentOccurrenceStatus", "RecurringInvestmentScheduleInput", "RecurringInvestmentSkipInput",
-    "RecurringInvestmentStatus", "RecurringSavingsInput", "RecurringSavingsResult",
+    "RecurringInvestmentStatus", "RecurringInvestmentUpdateInput", "RecurringSavingsInput", "RecurringSavingsResult",
 ]
