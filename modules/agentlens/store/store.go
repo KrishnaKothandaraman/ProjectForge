@@ -44,6 +44,8 @@ type Message struct {
 	Number      int64        `json:"number"`
 	Revision    int64        `json:"revision"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Todos are those that the user handed over with the message.
+	Todos []HandedItem `json:"todos,omitempty"`
 	// ThreadID is set on replies in a thread. It is the ID of the message that
 	// the thread belongs to, and that message has Thread.
 	ThreadID string  `json:"threadId,omitempty"`
@@ -133,9 +135,11 @@ var upgrades = []string{
 	`CREATE TABLE checklist_items (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL, title TEXT NOT NULL,
 		added_by TEXT NOT NULL, added_at INTEGER NOT NULL, done_by TEXT, done_at INTEGER);
 	CREATE INDEX checklist_items_conversation ON checklist_items (conversation);`,
+	// To-dos that came with a message, as JSON.
+	`ALTER TABLE messages ADD COLUMN todos TEXT NOT NULL DEFAULT '';`,
 }
 
-const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, thread, ` + threadColumn
+const columns = `id, conversation, agent_id, text, status, error, time, number, revision, attachments, todos, thread, ` + threadColumn
 
 // nextRevision is evaluated inside each write.
 const nextRevision = `(SELECT COALESCE(MAX(revision), 0) + 1 FROM messages)`
@@ -199,11 +203,14 @@ type rowScanner interface{ Scan(...any) error }
 func scan(row rowScanner) (*Message, error) {
 	m := &Message{}
 	var micros int64
-	var attachments, thread string
-	err := row.Scan(&m.ID, &m.Conversation, &m.AgentID, &m.Text, &m.Status, &m.Error, &micros, &m.Number, &m.Revision, &attachments, &m.ThreadID, &thread)
+	var attachments, handed, thread string
+	err := row.Scan(&m.ID, &m.Conversation, &m.AgentID, &m.Text, &m.Status, &m.Error, &micros, &m.Number, &m.Revision, &attachments, &handed, &m.ThreadID, &thread)
 	m.Time = time.UnixMicro(micros).UTC()
 	if attachments != "" {
 		err = json.Unmarshal([]byte(attachments), &m.Attachments)
+	}
+	if err == nil && handed != "" {
+		err = json.Unmarshal([]byte(handed), &m.Todos)
 	}
 	if err == nil && thread != "" {
 		m.Thread, err = parseThread(thread)
@@ -236,14 +243,22 @@ func (s *Store) list(ctx context.Context, query string, args ...any) ([]*Message
 	return messages, rows.Err()
 }
 
-// AddOwn stores a message from the user, waiting to be sent.
-func (s *Store) AddOwn(ctx context.Context, conversation, text string, files ...Attachment) (*Message, error) {
+// Draft is what the user puts into a message. Of its to-dos, only ID and From count.
+type Draft struct {
+	Text  string
+	Files []Attachment
+	Todos []HandedItem
+}
+
+// AddOwn stores a message from the user, waiting to be sent, and moves its to-dos to
+// the list of the conversation.
+func (s *Store) AddOwn(ctx context.Context, conversation string, d Draft) (*Message, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	m, err := addOwn(ctx, tx, conversation, "", text, files)
+	m, err := addOwn(ctx, tx, conversation, "", d)
 	if err != nil {
 		return nil, err
 	}
@@ -252,15 +267,19 @@ func (s *Store) AddOwn(ctx context.Context, conversation, text string, files ...
 
 func newID(prefix string) string { return prefix + strings.ToLower(rand.Text()[:12]) }
 
-func addOwn(ctx context.Context, tx *sql.Tx, conversation, thread, text string, files []Attachment) (*Message, error) {
-	attachments, err := addAttachments(ctx, tx, files)
+func addOwn(ctx context.Context, tx *sql.Tx, conversation, thread string, d Draft) (*Message, error) {
+	attachments, err := addAttachments(ctx, tx, d.Files)
+	if err != nil {
+		return nil, err
+	}
+	handed, err := moveItems(ctx, tx, conversation, d.Todos)
 	if err != nil {
 		return nil, err
 	}
 	return scan(tx.QueryRowContext(ctx, `
-		INSERT INTO messages (id, conversation, thread, agent_id, text, status, time, attachments, revision)
-		VALUES (?, ?, ?, '', ?, ?, ?, ?, `+nextRevision+`) RETURNING `+columns,
-		newID("l_"), conversation, thread, text, Pending, time.Now().UnixMicro(), attachments))
+		INSERT INTO messages (id, conversation, thread, agent_id, text, status, time, attachments, todos, revision)
+		VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, `+nextRevision+`) RETURNING `+columns,
+		newID("l_"), conversation, thread, d.Text, Pending, time.Now().UnixMicro(), attachments, handed))
 }
 
 // Messages returns the newest messages of a conversation, oldest first, without

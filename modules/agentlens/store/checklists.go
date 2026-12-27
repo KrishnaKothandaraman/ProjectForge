@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -16,6 +18,46 @@ type Item struct {
 	// Both are nil while it is open.
 	DoneBy *string    `json:"doneBy,omitempty"` // Like AddedBy.
 	DoneAt *time.Time `json:"doneAt,omitempty"`
+}
+
+// HandedItem is a to-do that came with a message: its title at that time, and the
+// conversation whose list it was on before.
+type HandedItem struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	From  string `json:"from"`
+}
+
+// ItemGoneError says that a to-do is no longer open on the list it should be on.
+type ItemGoneError struct{ Title string } // The title is empty if it does not exist.
+
+func (e *ItemGoneError) Error() string {
+	return fmt.Sprintf("the to-do %q was done or moved in the meantime", e.Title)
+}
+
+// moveItems puts open items on another conversation's list, and returns what the
+// message that hands them over keeps of them.
+func moveItems(ctx context.Context, tx *sql.Tx, to string, items []HandedItem) (string, error) {
+	if len(items) == 0 {
+		return "", nil
+	}
+	moved := make([]HandedItem, len(items))
+	for i, item := range items {
+		moved[i] = item
+		err := tx.QueryRowContext(ctx, `UPDATE checklist_items SET conversation = ?
+			WHERE id = ? AND conversation = ? AND done_at IS NULL RETURNING title`, to, item.ID, item.From).Scan(&moved[i].Title)
+		if err == sql.ErrNoRows {
+			gone := &ItemGoneError{}
+			if err = tx.QueryRowContext(ctx, `SELECT title FROM checklist_items WHERE id = ?`, item.ID).Scan(&gone.Title); err == nil || err == sql.ErrNoRows {
+				err = gone
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	text, err := json.Marshal(moved)
+	return string(text), err
 }
 
 // AddItem puts an open item on a conversation's checklist.

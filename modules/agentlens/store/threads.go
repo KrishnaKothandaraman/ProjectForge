@@ -53,13 +53,13 @@ func (s *Store) Message(ctx context.Context, id string) (*Message, error) {
 
 // AddReply stores the user's reply in the thread of root, waiting to be sent. It
 // returns the reply and the changed root.
-func (s *Store) AddReply(ctx context.Context, root *Message, text string, files ...Attachment) (reply, changed *Message, err error) {
+func (s *Store) AddReply(ctx context.Context, root *Message, d Draft) (reply, changed *Message, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	if reply, err = addOwn(ctx, tx, root.Conversation, root.ID, text, files); err != nil {
+	if reply, err = addOwn(ctx, tx, root.Conversation, root.ID, d); err != nil {
 		return nil, nil, err
 	}
 	if changed, err = touch(ctx, tx, root.ID); err != nil {

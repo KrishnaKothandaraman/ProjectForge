@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,7 +13,10 @@ import (
 	"projectforge/modules/agentlens/store"
 )
 
-const maxItemTitle = 500 // Characters.
+const (
+	maxItemTitle = 500 // Characters.
+	maxHanded    = 20  // To-dos in one message.
+)
 
 // listFor finds the chat of a request about its checklist, and who asks: an agent
 // that gives its ID, or the user. If the answer is no, it responds itself.
@@ -103,14 +107,53 @@ func (s *Server) checklist(ctx context.Context, conversation string) ([]store.It
 	return append([]store.Item{}, lists[conversation]...), err // Never null.
 }
 
-// respondChecklist tells all browsers about a changed list and answers with it.
-func (s *Server) respondChecklist(w http.ResponseWriter, r *http.Request, status int, conversation string) {
+// publishChecklist tells all browsers about a changed list and returns it.
+func (s *Server) publishChecklist(ctx context.Context, conversation string) ([]store.Item, error) {
 	s.mu.Lock()
-	items, err := s.checklist(r.Context(), conversation)
+	defer s.mu.Unlock()
+	items, err := s.checklist(ctx, conversation)
 	if err == nil {
 		s.publish(update{Type: "checklists", Checklists: map[string][]store.Item{conversation: items}})
 	}
-	s.mu.Unlock()
+	return items, err
+}
+
+// publishHanded tells all browsers about the lists that a message changed.
+func (s *Server) publishHanded(ctx context.Context, m *store.Message) {
+	var changed []string
+	for _, item := range m.Todos {
+		changed = append(changed, item.From, m.Conversation)
+	}
+	slices.Sort(changed)
+	for _, conversation := range slices.Compact(changed) {
+		if _, err := s.publishChecklist(ctx, conversation); err != nil {
+			slog.Error("checklist", "error", err) // The message is stored all the same.
+		}
+	}
+}
+
+// handOver tells agents about the to-dos of a message, or nothing if it has none.
+// chat is what they know the chat by. agentd knows nothing of to-dos, so this is
+// part of the text. Without "@", because a title must not count as tagging an agent.
+func (s *Server) handOver(m *store.Message, chat string) string {
+	if len(m.Todos) == 0 {
+		return ""
+	}
+	var text strings.Builder
+	text.WriteString("[The operator hands these to-dos over with this message. They are on the to-do list of this chat now. Whoever the message is for starts on them right away, and marks each one done once it is finished, with the command after it:")
+	for _, item := range m.Todos {
+		fmt.Fprintf(&text, "\n- %q: curl -sS -X PUT \"%s/api/checklists/%s/%d?agent=$AGENTD_AGENT_ID\"", strings.ReplaceAll(item.Title, "@", ""), s.URL, chat, item.ID)
+	}
+	text.WriteString("]")
+	if m.Text == "" {
+		return text.String()
+	}
+	return "\n\n" + text.String()
+}
+
+// respondChecklist tells all browsers about a changed list and answers with it.
+func (s *Server) respondChecklist(w http.ResponseWriter, r *http.Request, status int, conversation string) {
+	items, err := s.publishChecklist(r.Context(), conversation)
 	if err != nil {
 		respondListError(w, err)
 		return

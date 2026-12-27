@@ -23,7 +23,9 @@ const (
 type post struct {
 	Text     string `json:"text"`
 	ThreadID string `json:"threadId"`
-	files    []store.Attachment
+	// Todos are to-dos to hand over: their IDs, and the chats whose lists they are on.
+	Todos []store.HandedItem `json:"todos"`
+	files []store.Attachment
 }
 
 // requestError is a mistake in a request, for the user to see.
@@ -74,6 +76,11 @@ func (s *Server) readForm(form *multipart.Reader, p *post) error {
 			p.Text, err = readField(part)
 		case "threadId":
 			p.ThreadID, err = readField(part)
+		case "todos":
+			var list string
+			if list, err = readField(part); err == nil && json.Unmarshal([]byte(list), &p.Todos) != nil {
+				err = errInvalid
+			}
 		case "file":
 			err = s.readFile(part, p)
 		}

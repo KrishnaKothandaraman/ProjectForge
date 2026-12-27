@@ -270,9 +270,14 @@ func (s *Server) address(ctx context.Context, m *store.Message) (*pb.SendMessage
 		req.Text = quote + req.Text
 	}
 	channel, err := s.channelByID(ctx, m.Conversation)
-	if channel == nil || err != nil {
-		return req, err
+	if err != nil {
+		return nil, err
 	}
+	if channel == nil {
+		req.Text += s.handOver(m, "$AGENTD_AGENT_ID")
+		return req, nil
+	}
+	req.Text += s.handOver(m, channel.Name)
 	req.Context, req.RecipientAgentIds = "#"+channel.Name, nil
 	unsubscribed, err := s.store.Unsubscribed(ctx, channel.ID, m.ThreadID)
 	if err != nil {

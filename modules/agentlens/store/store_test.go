@@ -11,10 +11,10 @@ import (
 // undoChannels takes a database back to the version before channels, and so also
 // before the user's picture and what is unread.
 const undoChannels = `DROP INDEX messages_thread; ALTER TABLE messages DROP COLUMN thread; ALTER TABLE messages DROP COLUMN thread_read;
-	DROP TABLE channels; DROP TABLE channel_members; DROP TABLE deliveries; DROP TABLE profiles; DROP TABLE reading; DROP TABLE unsubscribed; DROP TABLE checklist_items;`
+	DROP TABLE channels; DROP TABLE channel_members; DROP TABLE deliveries; DROP TABLE profiles; DROP TABLE reading; DROP TABLE unsubscribed; DROP TABLE checklist_items; ALTER TABLE messages DROP COLUMN todos;`
 
 // undoProfiles brings back version 7.
-const undoProfiles = `DROP TABLE checklist_items; DROP TABLE profiles; CREATE TABLE my_picture (one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);`
+const undoProfiles = `DROP TABLE checklist_items; ALTER TABLE messages DROP COLUMN todos; DROP TABLE profiles; CREATE TABLE my_picture (one INTEGER PRIMARY KEY CHECK (one = 1), id TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);`
 
 func TestStore(t *testing.T) {
 	ctx := context.Background()
@@ -25,7 +25,7 @@ func TestStore(t *testing.T) {
 	}
 	var ids []string
 	for _, text := range []string{"one", "two", "three"} {
-		m, err := s.AddOwn(ctx, "c", text)
+		m, err := s.AddOwn(ctx, "c", Draft{Text: text})
 		if err != nil {
 			t.Fatal(err)
 		}

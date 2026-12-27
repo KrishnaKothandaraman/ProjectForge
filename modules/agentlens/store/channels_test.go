@@ -55,7 +55,7 @@ func TestIntroduceAgain(t *testing.T) {
 	}
 	say := func(agentdID string, want int) {
 		t.Helper()
-		m := must[*Message](t)(s.AddOwn(ctx, c.ID, "hi"))
+		m := must[*Message](t)(s.AddOwn(ctx, c.ID, Draft{Text: "hi"}))
 		must[*Message](t)(s.Accept(ctx, m.ID, agentdID, []Recipient{{"a_1", "Ann"}}))
 		if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != want {
 			t.Errorf("reached after %s = %v", agentdID, got)
@@ -91,7 +91,7 @@ func TestDeliveries(t *testing.T) {
 	if err := s.AddChannel(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	m := must[*Message](t)(s.AddOwn(ctx, c.ID, "hi"))
+	m := must[*Message](t)(s.AddOwn(ctx, c.ID, Draft{Text: "hi"}))
 	must[*Message](t)(s.Accept(ctx, m.ID, "m_1", []Recipient{{"a_1", "Ann"}, {"a_2", "Bob"}}))
 	if got := must[[]string](t)(s.Reached(ctx, c.ID)); len(got) != 2 {
 		t.Fatalf("reached = %v", got)
@@ -120,8 +120,8 @@ func TestDeliveries(t *testing.T) {
 
 func TestThreads(t *testing.T) {
 	ctx, s := context.Background(), open(t)
-	root := must[*Message](t)(s.AddOwn(ctx, "a_1", "root"))
-	_, changed, err := s.AddReply(ctx, root, "mine")
+	root := must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: "root"}))
+	_, changed, err := s.AddReply(ctx, root, Draft{Text: "mine"})
 	if err != nil || changed.Thread == nil || changed.Thread.Replies != 1 || changed.Thread.Unread {
 		t.Fatalf("after my reply: %+v, %v", changed, err)
 	}
@@ -162,7 +162,7 @@ func TestThreads(t *testing.T) {
 func TestUpgradeToChannels(t *testing.T) {
 	ctx, path := context.Background(), filepath.Join(t.TempDir(), "lens.db")
 	s := must[*Store](t)(Open(path))
-	m := must[*Message](t)(s.AddOwn(ctx, "a_1", "old"))
+	m := must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: "old"}))
 	if _, err := s.db.Exec(undoChannels + `PRAGMA user_version = 2`); err != nil {
 		t.Fatal(err)
 	}
