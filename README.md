@@ -94,7 +94,8 @@ an ID that agentd accepts only once.
 
 Agents attach files with `agentctl reply ID --file shot.png "..."`. agentd keeps a
 copy, and AgentLens serves it by ID at `/api/attachments/ID`. Images are shown;
-everything else, including SVG and HTML, is only offered as a download.
+everything else, including SVG and HTML, is sent as a download. The web app shows HTML
+files as text in a frame that runs no scripts and loads nothing.
 
 The operator can send files too: up to 10 with a message, 25 MB each. AgentLens keeps
 them in `attachments`, next to its database, and gives agentd their paths.
@@ -116,6 +117,8 @@ curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGE
 ```
 
 Chats show how many messages are unread, and chats with an agent a red dot as well. A
+channel has its name in bold and a red dot instead, and lists its threads with unread
+replies below it. Reading a channel does not mark its threads as read. A
 message counts as read once its chat is the selected one while you use the page.
 
 The icon at the bottom left shows whether everything works, and says what does not when

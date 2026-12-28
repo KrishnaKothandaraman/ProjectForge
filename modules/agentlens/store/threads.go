@@ -20,6 +20,10 @@ type Thread struct {
 type UnreadThread struct {
 	ID           string `json:"id"`
 	Conversation string `json:"conversation"`
+	// Text is the start of the message, enough for a title.
+	Text string `json:"text"`
+	// LastTime is when the last reply came.
+	LastTime time.Time `json:"lastTime"`
 }
 
 // threadColumn sums up the thread of a row of messages, as JSON.
@@ -81,11 +85,15 @@ func (s *Store) ReadThread(ctx context.Context, root string, number int64) (*Mes
 		WHERE id = ? AND thread_read < ? RETURNING `+columns, number, root, number)))
 }
 
-// UnreadThreads returns the threads with unread replies, oldest first.
+// UnreadThreads returns the threads with unread replies, the one with the
+// latest reply first.
 func (s *Store) UnreadThreads(ctx context.Context) ([]UnreadThread, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, conversation FROM messages WHERE EXISTS (
-		SELECT 1 FROM messages AS reply WHERE reply.thread = messages.id AND reply.thread != ''
-			AND reply.agent_id != '' AND reply.number > messages.thread_read) ORDER BY number`)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT root.id, root.conversation, substr(root.text, 1, 300), MAX(reply.time) AS last
+		FROM messages AS reply JOIN messages AS root ON root.id = reply.thread
+		WHERE reply.thread != '' GROUP BY root.id
+		HAVING MAX(CASE WHEN reply.agent_id != '' THEN reply.number END) > root.thread_read
+		ORDER BY last DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +101,11 @@ func (s *Store) UnreadThreads(ctx context.Context) ([]UnreadThread, error) {
 	threads := []UnreadThread{}
 	for rows.Next() {
 		var t UnreadThread
-		if err := rows.Scan(&t.ID, &t.Conversation); err != nil {
+		var micros int64
+		if err := rows.Scan(&t.ID, &t.Conversation, &t.Text, &micros); err != nil {
 			return nil, err
 		}
+		t.LastTime = time.UnixMicro(micros).UTC()
 		threads = append(threads, t)
 	}
 	return threads, rows.Err()

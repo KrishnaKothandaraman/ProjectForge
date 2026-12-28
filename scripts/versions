@@ -7,7 +7,7 @@
 # should work with an older one; agentd_needs_agentlens is for when it does not, as when
 # something moves from agentd to agentlens.
 agentd=7
-agentlens=10
+agentlens=11
 agentd_needs_agentlens=10
 agentlens_needs_agentd=7
-web_needs_agentlens=10
+web_needs_agentlens=11
