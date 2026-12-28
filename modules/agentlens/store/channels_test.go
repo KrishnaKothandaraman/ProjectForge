@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,7 +132,7 @@ func TestThreads(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].ID != "m_9" || got[1].ID != root.ID || !got[1].Thread.Unread || got[1].Thread.Replies != 2 {
 		t.Fatalf("after an agent's reply: %+v, %v", got, err)
 	}
-	if u := must[[]UnreadThread](t)(s.UnreadThreads(ctx)); len(u) != 1 || u[0].ID != root.ID || u[0].Conversation != "a_1" {
+	if u := must[[]UnreadThread](t)(s.UnreadThreads(ctx)); len(u) != 1 || u[0].ID != root.ID || u[0].Conversation != "a_1" || u[0].Text != "root" || !u[0].LastTime.Equal(got[1].Thread.LastTime) {
 		t.Fatalf("unread = %+v", u)
 	}
 	if main := must[[]*Message](t)(s.Messages(ctx, "a_1", 0, 50)); len(main) != 1 || main[0].Thread == nil {
@@ -175,5 +177,30 @@ func TestUpgradeToChannels(t *testing.T) {
 	}
 	if err := s.AddChannel(ctx, &Channel{Name: "new"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUnreadThreadsOrder(t *testing.T) {
+	ctx, s := context.Background(), open(t)
+	first := must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: strings.Repeat("é", 400)}))
+	second := must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: "second"}))
+	must[*Message](t)(s.AddOwn(ctx, "a_1", Draft{Text: "no replies"}))
+	now := time.Now()
+	for i, root := range []*Message{second, first} {
+		id := fmt.Sprintf("m_%d", i)
+		reply := &Message{ID: id, Conversation: "a_1", AgentID: "a_1", Text: "reply", Time: now.Add(time.Duration(i) * time.Second), ThreadID: root.ID}
+		if _, err := s.Apply(ctx, "d", int64(i+1), Event{AgentdID: id, FromAgent: []*Message{reply}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := must[[]UnreadThread](t)(s.UnreadThreads(ctx))
+	if len(u) != 2 || u[0].ID != first.ID || u[1].ID != second.ID || u[0].Text != strings.Repeat("é", 300) {
+		t.Errorf("unread = %+v", u)
+	}
+	if err := s.ReadChat(ctx, "a_1", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if u := must[[]UnreadThread](t)(s.UnreadThreads(ctx)); len(u) != 2 {
+		t.Errorf("reading the chat left %d unread threads, want 2", len(u))
 	}
 }

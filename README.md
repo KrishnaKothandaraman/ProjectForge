@@ -117,6 +117,8 @@ curl -X DELETE http://127.0.0.1:7717/api/subscriptions/THREAD_OR_CHANNEL_ID/$AGE
 ```
 
 Chats show how many messages are unread, and chats with an agent a red dot as well. A
+channel has its name in bold and a red dot instead, and lists its threads with unread
+replies below it. Reading a channel does not mark its threads as read. A
 message counts as read once its chat is the selected one while you use the page.
 
 The icon at the bottom left shows whether everything works, and says what does not when
